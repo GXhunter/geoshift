@@ -9,6 +9,7 @@
 
 ## 当前记录
 
+- [2026-12-13：路线节点长按拖动排序](reviews/2026-12-13-route-node-drag.md)
 - [2026-12-13：收藏位置设为路线模拟终点](reviews/2026-12-13-favorite-route-destination.md)
 - [2026-12-07：Geoshift 3.8.1 采集、摇杆、收藏与发布验证](reviews/2026-12-07-geoshift-3.8.1-stability.md)
 - [2026-12-06：Geoshift 3.8.0 一致性检查、真实信号隔离、环境文件夹与自动采集、摇杆锁定与路线联动](reviews/2026-12-06-geoshift-3.8.0-env-folders-autocapture-joystick.md)

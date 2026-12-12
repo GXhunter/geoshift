@@ -862,6 +862,13 @@ fun MapScreen(
                             if (draft.isEmpty()) showNodes = false
                         }
                     },
+                    onMoveNode = { from, to ->
+                        if (from != to && from in draft.indices && to in draft.indices) {
+                            pushUndo()
+                            val moved = draft.removeAt(from)
+                            draft.add(to.coerceIn(0, draft.size), moved)
+                        }
+                    },
                     onProfile = { p -> vm.run { store.updateSettings { it.copy(roadProfile = p) } } },
                     onUndo = {
                         if (undoStack.isNotEmpty()) {
