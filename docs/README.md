@@ -9,6 +9,7 @@
 
 ## 当前记录
 
+- [2026-12-13：收藏位置设为路线模拟终点](reviews/2026-12-13-favorite-route-destination.md)
 - [2026-12-07：Geoshift 3.8.1 采集、摇杆、收藏与发布验证](reviews/2026-12-07-geoshift-3.8.1-stability.md)
 - [2026-12-06：Geoshift 3.8.0 一致性检查、真实信号隔离、环境文件夹与自动采集、摇杆锁定与路线联动](reviews/2026-12-06-geoshift-3.8.0-env-folders-autocapture-joystick.md)
 - [2026-12-06：Geoshift 3.7.4 信号动态波动、环境同步启停、重开接续修复与室内外卫星特征](reviews/2026-12-06-geoshift-3.7.4-signal-jitter-sync-and-gnss-profile.md)

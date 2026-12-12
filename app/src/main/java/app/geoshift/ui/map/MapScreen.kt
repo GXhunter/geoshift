@@ -73,16 +73,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import app.geoshift.core.Geo
 import app.geoshift.core.LatLon
+import app.geoshift.core.MapFit
 import app.geoshift.data.ConsistencyWarning
 import app.geoshift.data.Place
 import app.geoshift.data.RoadProfile
@@ -111,6 +115,9 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 
+/** A favourite location to use as the end of a new route draft starting at the simulated position. */
+data class RouteEndRequest(val start: LatLon, val end: LatLon)
+
 @Composable
 fun MapScreen(
     s: AppState,
@@ -123,6 +130,8 @@ fun MapScreen(
     visible: Boolean = true,
     editRouteRequest: SavedRoute? = null,
     onEditRouteConsumed: () -> Unit = {},
+    routeEndRequest: RouteEndRequest? = null,
+    onRouteEndConsumed: () -> Unit = {},
     focusedEnvironmentId: String? = null,
     onFocusedEnvironmentConsumed: () -> Unit = {},
 ) {
@@ -143,8 +152,12 @@ fun MapScreen(
     var editingRouteName by rememberSaveable { mutableStateOf("") }
     var showNodes by remember { mutableStateOf(false) }
     var tappedNodeAction by remember { mutableStateOf<Pair<Int, LatLon>?>(null) }
+    var backArmedAt by remember { mutableLongStateOf(0L) }
     val draft = remember { mutableStateListOf<LatLon>() }
     val undoStack = remember { mutableStateListOf<List<LatLon>>() }
+    var roadPath by remember { mutableStateOf<List<LatLon>?>(null) }
+    var roadError by remember { mutableStateOf<String?>(null) }
+    var roadBusy by remember { mutableStateOf(false) }
 
     fun pushUndo() {
         undoStack.add(draft.toList())
@@ -161,9 +174,11 @@ fun MapScreen(
     val camera = remember { MapCamera(r.position) }
     var mapBearing by remember { mutableDoubleStateOf(0.0) }
     var bottomCardHeight by remember { mutableIntStateOf(0) }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
     // Height of the top overlay (search bar + history / tip / results), so the right-hand tools start below it.
     var topOverlayHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
     // With the user's AMap Android key the AMap layer is the official SDK map; MapLibre otherwise.
     val sdk = vm.engine.amapSdk
     val sdkKey by vm.engine.store.sdkKey.collectAsStateWithLifecycle()
@@ -190,6 +205,7 @@ fun MapScreen(
     // Open on the phone's real position rather than the last simulated one: once per launch, only when
     // not simulating, and never after the user has moved the map or picked a point meanwhile.
     LaunchedEffect(lowPerformanceMode) {
+        if (editing) return@LaunchedEffect
         if (vm.launchCentered) return@LaunchedEffect
         vm.engine.awaitResumedSuspend()
         if (vm.state.value?.runtime?.enabled == true) {
@@ -277,29 +293,77 @@ fun MapScreen(
         undoStack.clear()
     }
 
-    LaunchedEffect(editRouteRequest) {
-        val req = editRouteRequest ?: return@LaunchedEffect
-        batch = null
-        selected = null
-        selectedEnvId = null
-        query = ""
-        searchGeneration++
-        searching = false
-        results = emptyList()
-        focus.clearFocus()
+    /** Starts a clean route edit, dropping every transient map state left by the previous view. */
+    fun beginRouteDraft(nodes: List<LatLon>, routeId: String?, routeName: String) {
         draft.clear()
+        draft.addAll(nodes)
         undoStack.clear()
-        val initialNodes = if (req.profile.road && req.waypoints.isNotEmpty()) req.waypoints else req.points
-        draft.addAll(initialNodes)
-        editingRouteId = req.id
-        editingRouteName = req.name
+        editingRouteId = routeId
+        editingRouteName = routeName
         showNodes = false
         editing = true
+        selected = null
+        selectedEnvId = null
+        batch = null
+        pendingDelete = emptyList()
+        envDetail = null
+        pendingEnvApply = null
+        preset = ""
+        query = ""
+        results = emptyList()
+        searching = false
+        saveDialog = null
+        routeDialog = false
+        mapMenu = false
+        tappedNodeAction = null
+        searchFocused = false
+        searchGeneration++
+        addressRequest++
+        keyHintGeneration = null
+        roadPath = null
+        roadError = null
+        roadBusy = false
+        backArmedAt = 0L
+        focus.clearFocus()
+    }
+
+    LaunchedEffect(editRouteRequest) {
+        val req = editRouteRequest ?: return@LaunchedEffect
+        val initialNodes = if (req.profile.road && req.waypoints.isNotEmpty()) req.waypoints else req.points
+        beginRouteDraft(initialNodes, req.id, req.name)
         if (s.settings.roadProfile != req.profile) {
             vm.run { store.updateSettings { it.copy(roadProfile = req.profile) } }
         }
         initialNodes.firstOrNull()?.let { onCenter(CenterRequest(it, 15.5)) }
         onEditRouteConsumed()
+    }
+
+    LaunchedEffect(routeEndRequest) {
+        val req = routeEndRequest ?: return@LaunchedEffect
+        if (!s.runtime.positionSet) {
+            vm.toast("请先设置模拟位置")
+            onRouteEndConsumed()
+            return@LaunchedEffect
+        }
+        if (Geo.distance(req.start, req.end) < 1.0) {
+            vm.toast("收藏位置与当前模拟位置相同")
+            onRouteEndConsumed()
+            return@LaunchedEffect
+        }
+        beginRouteDraft(listOf(req.start, req.end), null, "")
+        // Let the new route editor lay out, then fit the two points into the area it leaves visible.
+        withFrameNanos { }
+        val widthDp = if (mapSize.width > 0) mapSize.width.toDouble() / density.density else configuration.screenWidthDp.toDouble()
+        val bottomPx = maxOf(bottomCardHeight.toDouble(), with(density) { 280.dp.toPx().toDouble() })
+        val minHeightPx = with(density) { 120.dp.toPx().toDouble() }
+        val heightPx = if (mapSize.height > 0) {
+            (mapSize.height.toDouble() - topOverlayHeight - bottomPx).coerceAtLeast(minHeightPx)
+        } else {
+            with(density) { (configuration.screenHeightDp - 300).coerceAtLeast(160).dp.toPx().toDouble() }
+        }
+        val fit = MapFit.fit(req.start, req.end, widthDp, heightPx / density.density, paddingDp = 16.0)
+        onCenter(CenterRequest(fit.center, fit.zoom, bearing = 0.0))
+        onRouteEndConsumed()
     }
 
     LaunchedEffect(focusedEnvironmentId) {
@@ -321,7 +385,6 @@ fun MapScreen(
     }
 
     // Back closes what is open on the map before leaving the app: results, picked point/env, then route editor.
-    var backArmedAt by remember { mutableLongStateOf(0L) }
     BackHandler(enabled = visible && (batch != null || results.isNotEmpty() || selected != null || selectedEnv != null || editing)) {
         when {
             batch != null -> batch = null
@@ -336,9 +399,6 @@ fun MapScreen(
     // Road routes: each section between tapped points is snapped to roads in the background.
     val router = vm.engine.router
     val profile = s.settings.roadProfile
-    var roadPath by remember { mutableStateOf<List<LatLon>?>(null) }
-    var roadError by remember { mutableStateOf<String?>(null) }
-    var roadBusy by remember { mutableStateOf(false) }
     val waypoints = draft.toList()
     LaunchedEffect(waypoints, profile, editing) {
         roadError = null
@@ -457,7 +517,7 @@ fun MapScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onSizeChanged { mapSize = it }) {
         // Let the controls draw before allocating a native GL view. Keep it across tab changes.
         var mountMap by remember { mutableStateOf(false) }
         LaunchedEffect(visible) {

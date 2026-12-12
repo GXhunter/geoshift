@@ -99,9 +99,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.geoshift.ui.components.GeoshiftLogo
+import app.geoshift.core.Geo
 import app.geoshift.ui.history.HistoryScreen
 import app.geoshift.ui.map.CenterRequest
 import app.geoshift.ui.map.MapScreen
+import app.geoshift.ui.map.RouteEndRequest
 import app.geoshift.ui.mock.CellScreen
 import app.geoshift.ui.mock.MockScreen
 import app.geoshift.ui.mock.WifiScreen
@@ -204,6 +206,7 @@ private fun Root(
     var historyTab by rememberSaveable { mutableIntStateOf(0) }
     var center by remember { mutableStateOf<CenterRequest?>(null) }
     var editRouteRequest by remember { mutableStateOf<SavedRoute?>(null) }
+    var routeEndRequest by remember { mutableStateOf<RouteEndRequest?>(null) }
     var focusedEnvironmentId by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -270,6 +273,8 @@ private fun Root(
                             visible = tab == Tab.MAP,
                             editRouteRequest = editRouteRequest,
                             onEditRouteConsumed = { editRouteRequest = null },
+                            routeEndRequest = routeEndRequest,
+                            onRouteEndConsumed = { routeEndRequest = null },
                             focusedEnvironmentId = focusedEnvironmentId,
                             onFocusedEnvironmentConsumed = { focusedEnvironmentId = null },
                         )
@@ -287,6 +292,18 @@ private fun Root(
                                     Tab.HISTORY -> HistoryScreen(
                                         s, vm, padding, historyTab,
                                         onShowOnMap = { p -> center = CenterRequest(p, 16.0); tab = Tab.MAP },
+                                        onRouteEndOnMap = { p ->
+                                            when {
+                                                !s.runtime.positionSet -> vm.toast("请先设置模拟位置")
+                                                Geo.distance(s.runtime.position, p) < 1.0 -> vm.toast("收藏位置与当前模拟位置相同")
+                                                else -> {
+                                                    editRouteRequest = null
+                                                    focusedEnvironmentId = null
+                                                    routeEndRequest = RouteEndRequest(start = s.runtime.position, end = p)
+                                                    tab = Tab.MAP
+                                                }
+                                            }
+                                        },
                                         onShowEnvironmentOnMap = { env ->
                                             focusedEnvironmentId = env.id
                                             center = CenterRequest(env.position, 16.5)
