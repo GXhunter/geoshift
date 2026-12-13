@@ -2,6 +2,9 @@ package app.geoshift.ui.map
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -484,6 +487,7 @@ internal fun RouteEditorCard(
     roadStatus: String?,
     roadFailed: Boolean,
     canUndo: Boolean,
+    startEnabled: Boolean,
     animate: Boolean = true,
     onToggleNodes: () -> Unit,
     onFocusNode: (LatLon) -> Unit,
@@ -494,6 +498,7 @@ internal fun RouteEditorCard(
     onUndo: () -> Unit,
     onClear: () -> Unit,
     onSave: () -> Unit,
+    onStart: () -> Unit,
     onClose: () -> Unit,
 ) {
     val count = nodes.size
@@ -520,7 +525,8 @@ internal fun RouteEditorCard(
         AnimatedVisibility(showNodes && nodes.isNotEmpty()) {
             val haptic = LocalHapticFeedback.current
             val fallbackRowPx = with(LocalDensity.current) { 44.dp.toPx() }
-            var draggingIndex by remember { mutableStateOf<Int?>(null) }
+            var dragFrom by remember { mutableStateOf<Int?>(null) }
+            var dragTo by remember { mutableStateOf<Int?>(null) }
             var dragOffset by remember { mutableFloatStateOf(0f) }
             var rowHeightPx by remember { mutableFloatStateOf(0f) }
             // Stable per-point keys: duplicate coordinates get an occurrence suffix.
@@ -533,8 +539,9 @@ internal fun RouteEditorCard(
                 }
             }
             LaunchedEffect(nodes.size) {
-                if (draggingIndex != null && draggingIndex !in nodes.indices) {
-                    draggingIndex = null
+                if (dragFrom != null && dragFrom !in nodes.indices) {
+                    dragFrom = null
+                    dragTo = null
                     dragOffset = 0f
                 }
             }
@@ -561,17 +568,35 @@ internal fun RouteEditorCard(
                             index == nodes.lastIndex && nodes.size > 1 -> Danger
                             else -> MaterialTheme.colorScheme.primary
                         }
-                        val dragging = draggingIndex == index
+                        val dragging = dragFrom == index
+                        val step = rowHeightPx.takeIf { it > 0f } ?: fallbackRowPx
+                        val from = dragFrom
+                        val to = dragTo
+                        val shiftTarget = when {
+                            from == null || to == null || index == from -> 0f
+                            from < to && index in (from + 1)..to -> -step
+                            from > to && index in to until from -> step
+                            else -> 0f
+                        }
+                        val shift by animateFloatAsState(
+                            targetValue = shiftTarget,
+                            animationSpec = if (from != null) spring(dampingRatio = 0.8f, stiffness = 500f) else snap(),
+                            label = "nodeShift",
+                        )
+                        val rowOffset = if (dragging) dragOffset else shift
+                        Column(
+                            Modifier
+                                .zIndex(if (dragging) 1f else 0f)
+                                .offset { IntOffset(0, rowOffset.roundToInt()) }
+                                .onSizeChanged { if (rowHeightPx <= 0f) rowHeightPx = it.height.toFloat() },
+                        ) {
                         Row(
                             Modifier.fillMaxWidth()
-                                .zIndex(if (dragging) 1f else 0f)
-                                .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
                                 .shadow(if (dragging) 6.dp else 0.dp, MaterialTheme.shapes.small)
                                 .background(
                                     if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
                                     MaterialTheme.shapes.small,
                                 )
-                                .onSizeChanged { if (rowHeightPx <= 0f) rowHeightPx = it.height.toFloat() }
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -589,26 +614,31 @@ internal fun RouteEditorCard(
                                     .pointerInput(index, nodes.size) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = {
-                                                draggingIndex = index
+                                                dragFrom = index
+                                                dragTo = index
                                                 dragOffset = 0f
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             },
                                             onDrag = { change, dragAmount ->
                                                 change.consume()
-                                                val step = rowHeightPx.takeIf { it > 0f } ?: fallbackRowPx
+                                                val liveStep = rowHeightPx.takeIf { it > 0f } ?: fallbackRowPx
                                                 dragOffset = (dragOffset + dragAmount.y)
-                                                    .coerceIn(-step * index, step * (nodes.lastIndex - index))
+                                                    .coerceIn(-liveStep * index, liveStep * (nodes.lastIndex - index))
+                                                val target = (index + (dragOffset / liveStep).roundToInt())
+                                                    .coerceIn(0, nodes.lastIndex)
+                                                if (target != dragTo) dragTo = target
                                             },
                                             onDragEnd = {
-                                                val from = draggingIndex
-                                                val step = rowHeightPx.takeIf { it > 0f } ?: fallbackRowPx
-                                                val to = from?.let { (it + (dragOffset / step).roundToInt()).coerceIn(0, nodes.lastIndex) }
-                                                draggingIndex = null
+                                                val start = dragFrom
+                                                val target = dragTo
+                                                dragFrom = null
+                                                dragTo = null
                                                 dragOffset = 0f
-                                                if (from != null && to != null && from != to) onMoveNode(from, to)
+                                                if (start != null && target != null && start != target) onMoveNode(start, target)
                                             },
                                             onDragCancel = {
-                                                draggingIndex = null
+                                                dragFrom = null
+                                                dragTo = null
                                                 dragOffset = 0f
                                             },
                                         )
@@ -647,6 +677,7 @@ internal fun RouteEditorCard(
                             }
                         }
                         if (index < nodes.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
                     }
                 }
             }
@@ -663,18 +694,28 @@ internal fun RouteEditorCard(
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.size(8.dp))
-        // Default 24 dp side padding leaves the save button too narrow on small phones ("保存路/线").
-        val compact = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onUndo, enabled = canUndo, contentPadding = compact) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("撤销", maxLines = 1, softWrap = false)
+        // Undo/clear are icon-only to leave enough width for the save/start pair on 360dp phones.
+        val compactPrimary = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, "撤销", Modifier.size(20.dp))
             }
-            OutlinedButton(onClick = onClear, enabled = count > 0, contentPadding = compact) {
-                Icon(Icons.Rounded.DeleteSweep, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("清空", maxLines = 1, softWrap = false)
+            IconButton(onClick = onClear, enabled = count > 0, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.DeleteSweep, "清空", Modifier.size(20.dp))
             }
-            Button(onClick = onSave, enabled = count >= 2, modifier = Modifier.weight(1f), contentPadding = compact) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                Text(if (editingName.isNotEmpty()) "保存修改" else "保存路线", maxLines = 1, softWrap = false)
+            Button(onClick = onSave, enabled = count >= 2, modifier = Modifier.weight(1f), contentPadding = compactPrimary) {
+                Text(
+                    if (editingName.isNotEmpty()) "保存修改" else "保存路线",
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Button(onClick = onStart, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compactPrimary) {
+                Text("开始", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

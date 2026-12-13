@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
@@ -100,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.geoshift.ui.components.GeoshiftLogo
 import app.geoshift.core.Geo
+import app.geoshift.core.LatLon
 import app.geoshift.ui.history.HistoryScreen
 import app.geoshift.ui.map.CenterRequest
 import app.geoshift.ui.map.MapScreen
@@ -207,6 +209,7 @@ private fun Root(
     var center by remember { mutableStateOf<CenterRequest?>(null) }
     var editRouteRequest by remember { mutableStateOf<SavedRoute?>(null) }
     var routeEndRequest by remember { mutableStateOf<RouteEndRequest?>(null) }
+    var routeEndToken by remember { mutableIntStateOf(0) }
     var focusedEnvironmentId by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -293,15 +296,39 @@ private fun Root(
                                         s, vm, padding, historyTab,
                                         onShowOnMap = { p -> center = CenterRequest(p, 16.0); tab = Tab.MAP },
                                         onRouteEndOnMap = { p ->
-                                            when {
-                                                !s.runtime.positionSet -> vm.toast("请先设置模拟位置")
-                                                Geo.distance(s.runtime.position, p) < 1.0 -> vm.toast("收藏位置与当前模拟位置相同")
-                                                else -> {
-                                                    editRouteRequest = null
-                                                    focusedEnvironmentId = null
-                                                    routeEndRequest = RouteEndRequest(start = s.runtime.position, end = p)
-                                                    tab = Tab.MAP
-                                                }
+                                            fun openRoute(start: LatLon) {
+                                                editRouteRequest = null
+                                                focusedEnvironmentId = null
+                                                routeEndRequest = RouteEndRequest(start = start, end = p)
+                                                tab = Tab.MAP
+                                            }
+                                            if (!s.runtime.positionSet) {
+                                                val token = ++routeEndToken
+                                                vm.toast("未设置模拟位置，正在获取当前真实位置…")
+                                                vm.run<LatLon>(
+                                                    onDone = { real ->
+                                                        if (routeEndToken == token && tab == Tab.HISTORY) {
+                                                            val rt = vm.state.value?.runtime
+                                                            if (rt?.positionSet == true) {
+                                                                if (Geo.distance(rt.position, p) < 1.0) {
+                                                                    vm.toast("收藏位置与当前模拟位置相同")
+                                                                } else {
+                                                                    openRoute(rt.position)
+                                                                }
+                                                            } else if (Geo.distance(real, p) < 1.0) {
+                                                                vm.toast("收藏位置与当前真实位置相同")
+                                                            } else {
+                                                                vm.run(onDone = { _: Unit ->
+                                                                    if (routeEndToken == token && tab == Tab.HISTORY) openRoute(real)
+                                                                }) { setLocation(real) }
+                                                            }
+                                                        }
+                                                    },
+                                                ) { deviceLocation() }
+                                            } else if (Geo.distance(s.runtime.position, p) < 1.0) {
+                                                vm.toast("收藏位置与当前模拟位置相同")
+                                            } else {
+                                                openRoute(s.runtime.position)
                                             }
                                         },
                                         onShowEnvironmentOnMap = { env ->

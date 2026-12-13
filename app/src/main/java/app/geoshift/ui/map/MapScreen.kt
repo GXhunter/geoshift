@@ -102,10 +102,14 @@ import app.geoshift.ui.components.formatEnvironmentDetails
 import app.geoshift.ui.components.formatTime
 import app.geoshift.data.RecordKind
 import app.geoshift.data.EnvironmentRecord
+import app.geoshift.data.fail
 import app.geoshift.ui.components.glass
 import app.geoshift.ui.theme.Danger
 import app.geoshift.ui.theme.isDark
 import app.geoshift.ui.theme.palette
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -168,6 +172,7 @@ fun MapScreen(
     var searching by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf<String?>(null) }
     var routeDialog by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
     var mapMenu by remember { mutableStateOf(false) }
     var searchGeneration by remember { mutableIntStateOf(0) }
     var keyHintGeneration by remember { mutableStateOf<Int?>(null) }
@@ -341,7 +346,7 @@ fun MapScreen(
     LaunchedEffect(routeEndRequest) {
         val req = routeEndRequest ?: return@LaunchedEffect
         if (!s.runtime.positionSet) {
-            vm.toast("请先设置模拟位置")
+            vm.toast("还没有路线起点，请先在地图上设置位置")
             onRouteEndConsumed()
             return@LaunchedEffect
         }
@@ -843,6 +848,7 @@ fun MapScreen(
                     },
                     roadFailed = roadError != null,
                     canUndo = undoStack.isNotEmpty() || draft.isNotEmpty(),
+                    startEnabled = draft.size >= 2 && !roadBusy && roadError == null && (!profile.road || roadPath != null) && !starting,
                     animate = !lowPerformanceMode,
                     onToggleNodes = { showNodes = !showNodes },
                     onFocusNode = { p -> onCenter(CenterRequest(p, maxOf(camera.zoom, 16.0))) },
@@ -893,6 +899,46 @@ fun MapScreen(
                             profile.road && roadBusy -> vm.toast("道路还在规划，请稍候")
                             profile.road && roadPath == null -> vm.toast(roadError ?: "道路规划失败，可改用手选")
                             else -> routeDialog = true
+                        }
+                    },
+                    onStart = {
+                        when {
+                            draft.size < 2 -> vm.toast("请至少选择两个路线点")
+                            profile.road && roadBusy -> vm.toast("道路还在规划，请稍候")
+                            profile.road && roadPath == null -> vm.toast(roadError ?: "道路规划失败，可改用手选")
+                            else -> {
+                                if (!starting) {
+                                    starting = true
+                                    val points = editRoute
+                                    val via = waypoints
+                                    val kind = profile
+                                    val existingId = editingRouteId
+                                    val defaultName = "路线 " + SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                                    val name = if (existingId != null && editingRouteName.isNotEmpty()) editingRouteName else defaultName
+                                    vm.run(
+                                        success = "路线模拟已开始",
+                                        onDone = { _: Unit ->
+                                            starting = false
+                                            exitRouteEditor()
+                                        },
+                                        onError = { starting = false },
+                                    ) {
+                                        val id = if (existingId != null) {
+                                            updateRoute(existingId, name, points, via, kind)
+                                            existingId
+                                        } else {
+                                            saveRoute(name, points, via, kind)
+                                        }
+                                        try {
+                                            startRoute(id)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Throwable) {
+                                            fail("路线已保存，但开始模拟失败：${e.message ?: "未知错误"}")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     },
                     onClose = ::exitRouteEditor,

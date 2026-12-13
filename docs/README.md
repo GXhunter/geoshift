@@ -9,6 +9,7 @@
 
 ## 当前记录
 
+- [2026-12-13：路线编辑自动真实起点、拖动让位与一键开始](reviews/2026-12-13-route-editor-start-and-motion.md)
 - [2026-12-13：路线节点长按拖动排序](reviews/2026-12-13-route-node-drag.md)
 - [2026-12-13：收藏位置设为路线模拟终点](reviews/2026-12-13-favorite-route-destination.md)
 - [2026-12-07：Geoshift 3.8.1 采集、摇杆、收藏与发布验证](reviews/2026-12-07-geoshift-3.8.1-stability.md)

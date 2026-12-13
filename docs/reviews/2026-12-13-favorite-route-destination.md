@@ -16,7 +16,7 @@
 - `MapScreen`：新增 `RouteEndRequest` 参数与消费回调；抽出 `beginRouteDraft` 统一开始新的路线编辑，现有「编辑已保存路线」也复用它。
   - 进入草稿前清空 `draft`、`undoStack`、`editingRouteId`、`editingRouteName`、`selected`、`selectedEnvId`、`batch`、`pendingDelete`、`envDetail`、`pendingEnvApply`、`preset`、`query`、`results`、`searching`、`saveDialog`、`routeDialog`、`mapMenu`、`tappedNodeAction`、`searchFocused`，推进 `addressRequest` / `searchGeneration`，清空 `keyHintGeneration` 与 `roadPath` / `roadError` / `roadBusy`，避免上一条路线或上一次搜索的状态残留。
   - 新草稿只放入起点和终点，沿用当前 `settings.roadProfile`；沿道路规划仍由原有的 `LaunchedEffect(waypoints, profile, editing)` 调用 `vm.engine.router` 完成，没有新增路线服务。
-  - 边界：`runtime.positionSet` 为 false 时提示「请先设置模拟位置」；两端距离小于 1 米时提示「收藏位置与当前模拟位置相同」；两种情况都不进入空路线编辑。
+  - 边界：`runtime.positionSet` 为 false 时先获取当前真实位置并设为起点，再按真实位置判断距离；获取失败才提示，不进入空路线编辑。两端距离小于 1 米时提示「收藏位置与当前模拟位置/真实位置相同」。
 - `core/MapFit`：新增视口感知的纯函数。中心点由 `Geo.interpolate(a, b, 0.5)` 计算，可跨 180° 经线；东西、南北跨度分别在中心纬度、中心经度上用 `Geo.distance` 测量；按 `156543.03392 * cos(centerLat)` 的 zoom 0 米/像素比例，结合可用宽高求两个方向的缩放并取较小值。两点重合返回 18.0，结果限制在 3.0–18.0。
 - `MapScreen` 用根地图容器的 `onSizeChanged` 实测尺寸，减去顶部搜索栏实测高度和底部卡片高度（至少按 280dp 预留）得到实际可见带；宽高都以 dp 交给 `MapFit`，不再使用固定 `screenHeightDp - 360` 的魔数，竖屏、横屏和小屏按各自布局计算。
 
