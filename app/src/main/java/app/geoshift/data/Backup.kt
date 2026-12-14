@@ -12,7 +12,10 @@ import java.util.UUID
 /** Export / import of records. 3.x writes version 3; 2.x backups (version 1) can still be imported. */
 object Backup {
     @Serializable
-    private data class V3(
+    internal data class Header(val format: String, val version: Int)
+
+    @Serializable
+    internal data class V3(
         val format: String = "geoshift",
         val version: Int = 3,
         val createdAt: Long = System.currentTimeMillis(),
@@ -22,38 +25,59 @@ object Backup {
         val cellPresets: List<CellPreset> = emptyList(),
         val environments: List<EnvironmentRecord> = emptyList(),
         val environmentFolders: List<String> = emptyList(),
+        val preferences: PortableSettings? = null,
     )
 
-    private val pretty = kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true }
+    internal fun legacy(text: String) = fromV1(JSONObject(text))
+
+    internal fun V3.groups(): Map<RecordKind,List<Record>> = mapOf(
+        RecordKind.PLACES to places, RecordKind.ROUTES to routes, RecordKind.WIFI to wifiPresets,
+        RecordKind.CELLS to cellPresets, RecordKind.ENVIRONMENTS to environments,
+    )
+
+    internal fun V3.only(kinds: Set<RecordKind>) = copy(
+        places = if (RecordKind.PLACES in kinds) places else emptyList(),
+        routes = if (RecordKind.ROUTES in kinds) routes else emptyList(),
+        wifiPresets = if (RecordKind.WIFI in kinds) wifiPresets else emptyList(),
+        cellPresets = if (RecordKind.CELLS in kinds) cellPresets else emptyList(),
+        environments = if (RecordKind.ENVIRONMENTS in kinds) environments else emptyList(),
+        environmentFolders = if (RecordKind.ENVIRONMENTS in kinds) environmentFolders else emptyList(),
+    )
+
+    internal fun trash(store: Store) = with(store.database) { V3(
+        places = read("trash/PLACES", SavedPlace.serializer()),
+        routes = read("trash/ROUTES", SavedRoute.serializer()),
+        wifiPresets = read("trash/WIFI", WifiPreset.serializer()),
+        cellPresets = read("trash/CELLS", CellPreset.serializer()),
+        environments = read("trash/ENVIRONMENTS", EnvironmentRecord.serializer())
+    ) }
+
+    private val compact = kotlinx.serialization.json.Json { encodeDefaults = true }
 
     internal fun exportEnvironments(records: List<EnvironmentRecord>, ids: Set<String>): String {
         val selected = records.filter { it.id in ids }
         if (selected.isEmpty() || selected.size != ids.size) fail("环境记录已变更，请重新选择。")
-        return kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(V3.serializer(), V3(
+        return compact.encodeToString(V3.serializer(), V3(
             environments = selected,
             environmentFolders = selected.map { it.folder }.filter { it.isNotBlank() }.distinct(),
         ))
     }
 
-    fun export(store: Store): String = pretty.encodeToString(V3.serializer(), V3(
+    internal fun snapshot(store: Store) = store.transaction { V3(
         places = store.places.items.value, routes = store.routes.items.value, wifiPresets = store.wifiPresets.items.value,
         cellPresets = store.cellPresets.items.value, environments = store.environments.items.value,
-        environmentFolders = store.environmentFolders.value))
+        environmentFolders = store.environmentFolders.value, preferences = PortableSettings.from(store.settings.value))
+    }
 
-    /** Validates everything first, so a bad file imports nothing. Returns the number of records. */
-    fun import(store: Store, text: String): Int {
-        val head = runCatching { JSONObject(text) }.getOrElse { fail("文件不是有效的 JSON。") }
-        val data = when {
-            head.optString("format") == "geoshift" && head.optInt("version") == 3 ->
-                runCatching { SimConfig.JSON.decodeFromString(V3.serializer(), text) }.getOrElse { fail("备份内容无法识别：${it.message}") }
-            head.optString("format") in listOf("geoshift", "portal-rebuild") && head.optInt("version") == 1 -> fromV1(head)
-            else -> fail("文件不是受支持的 Geoshift 备份。")
+    internal fun import(store: Store, data: V3): Int {
+        for ((kind, rows) in data.groups()) {
+            if (rows.mapTo(HashSet()) { it.id }.size != rows.size) fail("${kind.label}中存在重复 ID，请检查备份。")
         }
         val total = data.places.size + data.routes.size + data.wifiPresets.size + data.cellPresets.size + data.environments.size
         if (listOf(data.places, data.routes, data.wifiPresets, data.cellPresets).any { it.size > Validate.MAX_RECORDS }) fail("记录数量过多。")
         if (data.environments.size > Validate.MAX_ENVIRONMENTS) fail("环境记录超过 ${Validate.MAX_ENVIRONMENTS} 条。")
         data.places.forEach { Validate.id(it.id); Validate.name(it.name); Validate.coordinate(it.position) }
-        data.routes.forEach { Validate.id(it.id); Validate.name(it.name); Validate.route(it.points); it.waypoints.forEach(Validate::coordinate) }
+        data.routes.forEach { Validate.id(it.id); Validate.name(it.name); Validate.route(it.points); if (it.waypoints.size > Validate.MAX_ROUTE_POINTS) fail("途经点过多。"); it.waypoints.forEach(Validate::coordinate) }
         data.wifiPresets.forEach { Validate.id(it.id); Validate.name(it.name); Validate.wifi(it.ssid, it.bssid) }
         data.cellPresets.forEach { Validate.id(it.id); Validate.name(it.name); Validate.cell(it.cell) }
         data.environments.forEach { Validate.id(it.id); Validate.name(it.name); Validate.coordinate(it.position) }

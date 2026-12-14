@@ -1,6 +1,11 @@
 package app.geoshift
 
 import android.Manifest
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.*
+import app.geoshift.data.Backup
+import app.geoshift.data.formatStorageSize
+import app.geoshift.ui.RestoreDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -39,12 +44,20 @@ class MainActivity : ComponentActivity() {
 
     private var pendingGpxRouteId: String? = null
 
-    private val exportDoc = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) vm.run("已导出位置、路线和预设，不含地图 Key。") { exportTo(uri) }
+    private val pendingRestore = mutableStateOf<Backup.V3?>(null)
+    private val staged = mutableStateOf<java.io.File?>(null)
+    private var exporting: java.io.File? = null
+
+    private val exportDoc = registerForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
+        val file = exporting ?: return@registerForActivityResult
+        exporting = null
+        if (uri == null) file.delete() else vm.run("备份已导出并通过校验") {
+            try { copyBackup(file, uri) } finally { file.delete() }
+        }
     }
 
     private val importDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.run<Int>(onDone = { vm.toast("备份已导入 $it 条记录；同 ID 记录已更新。") }) { importFrom(uri) }
+        if (uri != null) vm.run<Backup.V3>(onDone = { pendingRestore.value = it }) { preview(uri) }
     }
 
     private val importGpxDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -59,16 +72,35 @@ class MainActivity : ComponentActivity() {
         if (uri != null && id != null) vm.run("已导出 GPX 轨迹文件。") { exportGpx(id, uri) }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        vm.shortcut.value = intent.action
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) vm.shortcut.value = intent.action
         pendingGpxRouteId = savedInstanceState?.getString(KEY_PENDING_GPX_ID)
+        exporting = savedInstanceState?.getString("backupFile")?.let { java.io.File(cacheDir, it) }
         setContent {
+            pendingRestore.value?.let { RestoreDialog(vm, it, false) { pendingRestore.value = null } }
+            staged.value?.let { file ->
+                val cancel = { file.delete(); staged.value = null }
+                AlertDialog(onDismissRequest = cancel, title = { Text("导出压缩备份") },
+                    text = { Text("文件大小 ${formatStorageSize(file.length())}。包含位置、路线、预设、环境记录、外观与摇杆偏好，不含地图 Key。文件未加密，请妥善保管。") },
+                    confirmButton = { TextButton(onClick = {
+                        exporting = file
+                        staged.value = null
+                        exportDoc.launch("geoshift-backup-${System.currentTimeMillis()}.json.gz")
+                    }) { Text("选择保存位置") } },
+                    dismissButton = { TextButton(onClick = cancel) { Text("取消") } })
+            }
             GeoshiftApp(
                 vm = vm,
                 onOpen = ::open,
-                onExport = { exportDoc.launch("geoshift-backup-${System.currentTimeMillis()}.json") },
-                onImport = { importDoc.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onExport = { vm.run<java.io.File>(onDone = { staged.value = it }) { stageBackup() } },
+                onImport = { importDoc.launch(arrayOf("application/gzip", "application/json", "*/*")) },
                 onImportGpx = { importGpxDoc.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) },
                 onExportGpx = { id, name ->
                     pendingGpxRouteId = id

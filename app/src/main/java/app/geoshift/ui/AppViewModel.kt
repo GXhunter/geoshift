@@ -166,6 +166,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    val shortcut = MutableStateFlow<String?>(null)
     private val _frameworkHelp = MutableStateFlow(false)
     val frameworkHelp: StateFlow<Boolean> = _frameworkHelp.asStateFlow()
     fun showFrameworkHelp() { _frameworkHelp.value = true }

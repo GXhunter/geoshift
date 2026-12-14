@@ -116,7 +116,7 @@ fun PortalCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, con
         border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Column(Modifier.padding(16.dp), content = content)
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), content = content)
     }
 }
 
@@ -124,12 +124,12 @@ fun PortalCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, con
 @Composable
 fun PageHeader(title: String, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom,
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         actions()
     }
@@ -139,14 +139,14 @@ fun PageHeader(title: String, subtitle: String? = null, actions: @Composable Row
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = 36.dp, end = 36.dp, top = 22.dp, bottom = 7.dp))
+        modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 15.dp, bottom = 6.dp))
 }
 
 /** Footer text under a grouped list. */
 @Composable
 fun SectionFooter(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = 36.dp, end = 36.dp, top = 7.dp))
+        modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp))
 }
 
 /** Solid rounded-square icon tile with a white glyph, as in iOS Settings. */
@@ -244,13 +244,13 @@ fun SettingRow(
         onCheckedChange(!checked)
     }) else null
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).let { if (click != null && enabled) it.clickable(onClick = click) else it }
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().heightIn(min = 49.dp).let { if (click != null && enabled) it.clickable(onClick = click) else it }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Box(Modifier.alpha(if (enabled) 1f else 0.45f)) { IconBadge(icon, tint ?: palette.blue) }
-            Spacer(Modifier.width(14.dp))
+            Box(Modifier.alpha(if (enabled) 1f else 0.45f)) { IconBadge(icon, tint ?: palette.blue, size = 28) }
+            Spacer(Modifier.width(11.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge,
@@ -258,8 +258,8 @@ fun SettingRow(
             if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (value != null) {
-            Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 160.dp))
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 132.dp))
         }
         when {
             checked != null -> IosSwitch(checked, onCheckedChange, enabled, Modifier.padding(start = 10.dp))
@@ -286,7 +286,7 @@ fun SettingGroup(content: @Composable ColumnScope.() -> Unit) {
 /** Hairline between rows of a grouped list, starting where the row text starts. */
 @Composable
 fun RowDivider(icon: Boolean = true) =
-    HorizontalDivider(Modifier.padding(start = if (icon) 60.dp else 16.dp), thickness = 0.5.dp, color = palette.separator)
+    HorizontalDivider(Modifier.padding(start = if (icon) 53.dp else 14.dp), thickness = 0.5.dp, color = palette.separator)
 
 /**
  * Control Center-style tile: icon, title and state. When on, the icon disc fills with the tint.
@@ -314,12 +314,12 @@ fun ToggleTile(
         border = BorderStroke(0.6.dp, if (on) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(34.dp).clip(MaterialTheme.shapes.medium).background(if (on) accent.copy(alpha = .12f) else palette.fill),
+                Modifier.size(31.dp).clip(CircleShape).background(if (on) accent.copy(alpha = .12f) else palette.fill),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, Modifier.size(21.dp),
+                Icon(icon, null, Modifier.size(19.dp),
                     tint = when {
                         on -> accent
                         enabled -> palette.blue

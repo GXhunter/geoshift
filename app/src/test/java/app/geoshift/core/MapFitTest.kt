@@ -75,4 +75,14 @@ class MapFitTest {
         val padded = MapFit.fit(a, b, 1000.0, 1000.0, 80.0)
         assertTrue(padded.zoom < tight.zoom)
     }
+
+    @Test fun asymmetricEditorLeavesEndpointsVisible() {
+        val a = LatLon(39.9, 116.4)
+        val b = LatLon(39.92, 116.41)
+        val fit = MapFit.fit(a, b, 240.0, 360.0, 20.0, centerShiftDp = 100.0)
+        val scale = 256.0 * Math.pow(2.0, fit.zoom)
+        val offsets = listOf(a,b).map { (mercatorY(it.lat) - mercatorY(fit.center.lat)) * scale }
+        assertEquals(-100.0, offsets.average(), 1e-6)
+        assertTrue(offsets.all { it in -260.01..60.01 })
+    }
 }

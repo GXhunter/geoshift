@@ -255,7 +255,7 @@ private class NativeLayers(
             }
             override fun onCameraChangeFinish(position: CameraPosition) {
                 onCameraChange(position)
-                if (ready && !isReleased && allRecords.size >= 40 && clusterZoom != camera.zoom.toInt()) environments(allRecords, selection)
+                if (ready && !isReleased && allRecords.size >= 40) environments(allRecords, selection)
             }
         })
         map.setTileLoadCallback { success, _, _ -> if (success && !dataLoaded) dataLoaded = true }
@@ -416,6 +416,7 @@ private class NativeLayers(
     }
 
     fun expandCluster(id: String): Boolean {
+        if (clusterZoom >= 18) return false
         val group = envMarkers[id]?.takeIf { it.count > 1 } ?: return false
         centerOn(group.position, (camera.zoom + 2).coerceAtMost(18.0), null, false)
         return true
@@ -425,7 +426,12 @@ private class NativeLayers(
         allRecords = list
         selection = selectedIds
         clusterZoom = camera.zoom.toInt()
-        val markers = captureMarkers(list, selectedIds, clusterZoom)
+        val corners = runCatching {
+            val region = map.projection.visibleRegion
+            listOf(region.nearLeft, region.nearRight, region.farLeft, region.farRight).map { it.stored() }
+        }.getOrDefault(emptyList())
+        val visible = inView(list, camera.target, corners, clusterZoom)
+        val markers = captureMarkers(visible, selectedIds, clusterZoom)
         val ids = markers.mapTo(HashSet()) { it.record.id }
         val existing = envMarkers.entries.iterator()
         while (existing.hasNext()) {

@@ -581,6 +581,30 @@ class Geoshift private constructor(context: Context) {
         }
     }
 
+    fun stopEverything() {
+        setAutoCapture(false)
+        stop()
+        JoystickService.command(app, false)
+    }
+
+    fun seekRoute(id: String, fraction: Double) {
+        val plan = plan(id) ?: return
+        val now = SystemClock.elapsedRealtime()
+        store.updateRuntime { r ->
+            val anchor = r.anchor ?: return@updateRuntime r
+            if (!r.enabled || !r.routeMode || anchor.routeId != id || !fraction.isFinite()) return@updateRuntime r
+            val length = plan.track(anchor.repeat).length
+            val along = length * fraction.coerceIn(0.0, if (anchor.repeat == Repeat.LOOP) 0.999999 else 1.0)
+            val distance = if (anchor.repeat == Repeat.BOUNCE && plan.live(anchor, r.paused, now).reversed) 2 * length - along else along
+            val next = anchor.copy(distance = distance, at = now)
+            val position = plan.live(next, true, now)
+            _joystickGeneration.value++
+            r.copy(anchor = next, position = position.point, progress = position.progress, speed = 0.0,
+                routeIndex = position.index, paused = r.paused || position.finished)
+        }
+        SimulationService.nudge()
+    }
+
     fun pauseRoute(pause: Boolean) {
         val r = store.runtime.value
         if (!r.enabled || !r.routeMode) return
@@ -807,7 +831,10 @@ class Geoshift private constructor(context: Context) {
             }
             else -> {}
         }
-        list(kind).remove(ids)
+        store.transaction {
+            store.database.recycle(kind.name, ids)
+            list(kind).remove(ids)
+        }
     }
 
     private fun list(kind: RecordKind): RecordList<*> = when (kind) {
@@ -982,9 +1009,6 @@ class Geoshift private constructor(context: Context) {
         } else {
             Validate.name(name)
         }
-        if (cleanFolder.isNotEmpty()) {
-            store.updateEnvironmentFolders { (it + cleanFolder).distinct() }
-        }
         val record = EnvironmentRecord(
             newId(),
             finalName,
@@ -997,10 +1021,18 @@ class Geoshift private constructor(context: Context) {
             folder = cleanFolder,
             autoCaptured = false,
         )
-        store.environments.put(record)
+        val nearby = store.transaction {
+            val duplicate = store.environments.items.value.any {
+                now - it.createdAt in 0..300000L && Geo.distance(here, it.position) < 10
+            }
+            if (cleanFolder.isNotEmpty()) store.updateEnvironmentFolders { (it + cleanFolder).distinct() }
+            store.environments.put(record)
+            duplicate
+        }
         val gnssNote = gnss?.let { " · 卫星 ${it.scene.label}（${it.visibleSatellites} 颗）" }
             ?: " · 未获取卫星数据，请检查 GPS 和精确位置权限并在开阔处重试"
-        return "环境已记录：$finalName · 基站 ${cells.size} 个 · Wi-Fi ${wifi.size} 个$gnssNote，可在「收藏 · 环境」查看"
+        return "环境已记录：$finalName · 基站 ${cells.size} 个 · Wi-Fi ${wifi.size} 个$gnssNote，可在「收藏 · 环境」查看" +
+            if (nearby) "。附近 10 米内已有 5 分钟内的记录。" else ""
     }
 
     private data class CapturedSignals(
@@ -1024,11 +1056,11 @@ class Geoshift private constructor(context: Context) {
         return clean
     }
 
-    fun renameEnvironmentFolder(oldName: String, newName: String) {
+    fun renameEnvironmentFolder(oldName: String, newName: String) = store.transaction {
         val oldClean = oldName.trim()
         if (oldClean.isEmpty()) fail("不能重命名「未分组」。")
         val nextClean = Validate.folderName(newName)
-        if (oldClean == nextClean) return
+        if (oldClean == nextClean) return@transaction
         val existing = (store.environmentFolders.value + store.environments.items.value.mapNotNull { it.folder.trim().takeIf(String::isNotEmpty) }).distinct()
         if (nextClean in existing) fail("文件夹「$nextClean」已存在。")
         store.updateEnvironmentFolders { list ->
@@ -1038,15 +1070,15 @@ class Geoshift private constructor(context: Context) {
         store.environments.updateAll { if (it.folder == oldClean) it.copy(folder = nextClean) else it }
     }
 
-    fun deleteEnvironmentFolder(name: String) {
+    fun deleteEnvironmentFolder(name: String) = store.transaction {
         val clean = name.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return@transaction
         store.updateEnvironmentFolders { it.filter { f -> f != clean } }
         store.environments.updateAll { if (it.folder == clean) it.copy(folder = "") else it }
     }
 
-    fun moveEnvironmentsToFolder(ids: Set<String>, folder: String) {
-        if (ids.isEmpty()) return
+    fun moveEnvironmentsToFolder(ids: Set<String>, folder: String) = store.transaction {
+        if (ids.isEmpty()) return@transaction
         val clean = folder.trim().let { if (it.isEmpty()) "" else Validate.folderName(it) }
         if (clean.isNotEmpty()) {
             store.updateEnvironmentFolders { list -> if (clean in list) list else list + clean }
@@ -1241,8 +1273,11 @@ class Geoshift private constructor(context: Context) {
         stop()
         JoystickService.command(app, false)
         val routeIds = store.routes.items.value.map { it.id }
-        RecordKind.entries.forEach { list(it).clear() }
-        store.updateEnvironmentFolders { emptyList() }
+        store.transaction {
+            RecordKind.entries.forEach { list(it).clear() }
+            store.updateEnvironmentFolders { emptyList() }
+            store.database.purge()
+        }
         // The selected route, caches and environment overrides are gone with the rest.
         store.updateRuntime {
             it.copy(
@@ -1457,32 +1492,67 @@ class Geoshift private constructor(context: Context) {
             ?: fail("无法写入文件。")
 
     fun exportEnvironmentsTo(uri: Uri, ids: Set<String>) {
-        val bytes = Backup.exportEnvironments(store.environments.items.value, ids).toByteArray()
-        if (bytes.size > 4 * 1024 * 1024) fail("选中数据超过 4 MB，请分批导出以便导入。")
-        openTruncatedOutput(uri).use { it.write(bytes) }
+        val records = store.environments.items.value.filter { it.id in ids }
+        if (records.isEmpty() || records.size != ids.size) fail("环境记录已变更，请重新选择。")
+        val data = Backup.V3(environments = records, environmentFolders = records.map { it.folder }.filter(String::isNotBlank).distinct())
+        val file = stageBackup(data, false)
+        try { copyBackup(file, uri) } finally { file.delete() }
     }
 
-    fun exportTo(uri: Uri) {
-        val text = Backup.export(store)
-        openTruncatedOutput(uri).use { it.write(text.toByteArray()) }
+    internal fun stageBackup(data: Backup.V3 = Backup.snapshot(store), gzip: Boolean = true): java.io.File {
+        app.cacheDir.listFiles()?.filter { it.name.startsWith("geoshift-") &&
+            (it.name.endsWith(".backup") || it.name.endsWith(".backup.gz")) &&
+            System.currentTimeMillis() - it.lastModified() > 86400000L }?.forEach { it.delete() }
+        val file = java.io.File.createTempFile("geoshift-", if (gzip) ".backup.gz" else ".backup", app.cacheDir)
+        try {
+            file.outputStream().use { BackupStreams.write(data, it, gzip) }
+            return file
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
     }
 
-    fun importFrom(uri: Uri): Int {
-        val bytes = app.contentResolver.openInputStream(uri)?.use { input ->
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (out.size() + n > 4 * 1024 * 1024) fail("导入文件不能超过 4 MB。")
-                out.write(buffer, 0, n)
+    internal fun copyBackup(file: java.io.File, uri: Uri) {
+        openTruncatedOutput(uri).use { out -> file.inputStream().use { it.copyTo(out) } }
+        val input = app.contentResolver.openInputStream(uri) ?: fail("文件已写出，但无法回读校验。")
+        if (!BackupStreams.digest(input).contentEquals(BackupStreams.digest(file.inputStream()))) {
+            fail("文件校验失败，请更换存储位置重新导出。")
+        }
+        if (file.name.endsWith(".gz")) app.getSharedPreferences("backups", 0).edit().putLong("verified", System.currentTimeMillis()).apply()
+    }
+
+    internal fun preview(uri: Uri) = BackupStreams.read {
+        app.contentResolver.openInputStream(uri) ?: fail("无法读取文件。")
+    }
+
+    internal fun restore(data: Backup.V3, fromTrash: Boolean = false): Int {
+        val count = store.transaction {
+            val result = Backup.import(store, data)
+            if (fromTrash) {
+                for ((kind, records) in with(Backup) { data.groups() }) {
+                    store.database.discard(kind.name, records.map { it.id })
+                }
             }
-            out.toByteArray()
-        } ?: fail("无法读取文件。")
-        val count = Backup.import(store, String(bytes))
-        // An imported route can replace one with the same id: its cached plan and remote file are stale.
-        synchronized(plans) { plans.clear() }
-        store.routes.items.value.forEach { bridge.invalidateRoute(it.id) }
+            result
+        }
+        data.preferences?.let { store.updateSettings(it::applyTo) }
+        if (data.routes.isNotEmpty()) {
+            val ids = data.routes.mapTo(HashSet()) { it.id }
+            synchronized(plans) { ids.forEach { plans.remove(it) } }
+            ids.forEach { bridge.invalidateRoute(it) }
+            val r = store.runtime.value
+            val route = data.routes.firstOrNull { it.id == r.routeId }
+            if (route != null) {
+                if (r.enabled && r.routeMode) stop()
+                store.updateRuntime {
+                    if (it.routeId != route.id) it else it.copy(
+                        routeName = route.name, position = if (it.routeMode) route.points.first() else it.position,
+                        progress = 0.0, routeIndex = 0, paused = false, anchor = null,
+                        routeElevations = emptyList(), routeElevationHash = "")
+                }
+            }
+        }
         return count
     }
 
@@ -1524,42 +1594,16 @@ class Geoshift private constructor(context: Context) {
         return buildString {
             appendLine("=== Geoshift 诊断报告 ===")
             appendLine("App: Geoshift $VERSION (code ${BuildConfig.VERSION_CODE})")
-            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-            appendLine("Build: ${Build.DISPLAY}")
-            appendLine("Backend: ${s.backend.name} · SimActive=${r.enabled} · Mode=${r.mode.name} · Scope=${if (s.onlySelected) "selected(${s.packages.size})" else "all"} · Alt=${if (s.autoAltitude) "auto" else "manual(${s.altitude})"}")
+            appendLine("Android SDK ${Build.VERSION.SDK_INT} · ${s.backend.name} · 模拟开启=${r.enabled}")
             appendLine("低性能模式 ${if (s.lowPerformanceMode) "开启" else "关闭"}")
-            appendLine("Framework: ${c.framework?.let { "${it.name} ${it.version} (API ${it.api}, remote=${it.remote}, scope=${it.scope})" } ?: "未连接"}")
-            appendLine("HookActive: ${c.hookActive} · SessionStartedAt: $sessionAt")
-            appendLine()
-            if (reports.isEmpty()) {
-                appendLine("(暂无系统侧诊断报告)")
-            } else {
-                for ((key, rep) in reports.entries.sortedBy { it.key }) {
-                    val gnssActive = s.gnss || (r.enabled && r.gnssProfile != null)
-                    val status = Diagnostics.classify(key, rep, r.enabled, s.hideEnvironment, r.wifiEnabled, sessionAt, now, r.cellEnabled, gnssActive)
-                    appendLine("[$key] ${status.label} (ok=${rep.ok}, stage=${rep.stage}, process=${rep.process}, time=${rep.time})")
-                    appendLine("  detail: ${rep.detail}")
-                    if (rep.stack.isNotEmpty()) {
-                        appendLine("  stack:")
-                        rep.stack.lineSequence().forEach { line -> appendLine("    $line") }
-                    }
-                }
+            appendLine("框架连接=${c.framework != null} · 模块运行=${c.hookActive}")
+            for ((key, rep) in reports.entries.sortedBy { it.key }) {
+                val gnssActive = s.gnss || (r.enabled && r.gnssProfile != null)
+                val status = Diagnostics.classify(key, rep, r.enabled, s.hideEnvironment, r.wifiEnabled, sessionAt, now, r.cellEnabled, gnssActive)
+                appendLine("检查项 ${if (rep.ok) "通过" else "异常"} · ${status.label}")
             }
-            val logs = store.logs.value
-            if (logs.isNotEmpty()) {
-                appendLine()
-                appendLine("=== 近期应用日志 ===")
-                val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-                for (entry in logs.take(30)) {
-                    appendLine("[${fmt.format(Date(entry.time))}] ${entry.message}")
-                }
-            }
-            val crash = runCatching { if (crashFile.exists()) crashFile.readText().take(4096) else "" }.getOrDefault("")
-            if (crash.isNotBlank()) {
-                appendLine()
-                appendLine("=== 上次应用崩溃记录 ===")
-                appendLine(crash.trimEnd())
-            }
+            if (reports.isEmpty()) appendLine("暂无检查结果")
+            appendLine("已省略设备标识、坐标、日志、堆栈和进程名称。")
         }
     }
 

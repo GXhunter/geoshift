@@ -21,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -183,7 +186,17 @@ fun MockScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(bottom = contentPadding.calculateBottomPadding() + 20.dp),
     ) {
-        PageHeader("控制台", if (s.settings.xposed) "Xposed 系统级模拟" else "标准 Android 模拟位置")
+        PageHeader("控制台") {
+            if (r.enabled || r.joystick || r.autoCapture || r.cellEnabled || r.wifiEnabled || s.settings.gnss) {
+                TextButton(onClick = { vm.run("已停止全部任务") { stopEverything() } }) {
+                    Text("全部停止", color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                Text(if (s.settings.xposed) "Xposed" else "标准模式",
+                    modifier = Modifier.padding(end = 10.dp), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
 
         StatusHero(s, currentAddress,
             onToggle = {
@@ -195,35 +208,36 @@ fun MockScreen(
         )
 
         if (issues.isNotEmpty()) {
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.size(8.dp))
             Row(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(MaterialTheme.shapes.large)
-                    .background(Warning.copy(alpha = 0.12f)).clickable(onClick = onOpenSetup).padding(14.dp),
+                    .background(Warning.copy(alpha = 0.09f)).clickable(onClick = onOpenSetup).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.WarningAmber, null, tint = Warning)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("还需完成 ${issues.size} 项设置", style = MaterialTheme.typography.titleSmall)
-                    Text(issues.joinToString("、"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (issues.size == 1) issues.first() else "有 ${issues.size} 项设置待完成", style = MaterialTheme.typography.titleSmall)
+                    if (issues.size > 1) Text(issues.first(), style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
-        SectionTitle("模拟项目")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle("快捷控制")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToggleTile(Icons.Rounded.LocationOn, "单点定位",
-                    if (r.enabled && !r.routeMode) "定点模拟中" else "点击开启", r.enabled && !r.routeMode, Modifier.weight(1f)) {
+                    if (r.enabled && !r.routeMode) "定点模拟中" else "点击开启", r.enabled && !r.routeMode, Modifier.weight(1f).fillMaxHeight()) {
                     if (r.enabled && !r.routeMode) vm.run(stopToastMessage(r)) { stop() } else vm.run("模拟定位已开启") { startPoint() }
                 }
-                ToggleTile(Icons.Rounded.SportsEsports, "摇杆", if (r.joystick) "悬浮窗开启" else "推杆移动", r.joystick, Modifier.weight(1f)) {
+                ToggleTile(Icons.Rounded.SportsEsports, "摇杆", if (r.joystick) "悬浮窗开启" else "推杆移动", r.joystick, Modifier.weight(1f).fillMaxHeight()) {
                     vm.run(if (r.joystick) "摇杆悬浮窗已关闭" else "摇杆服务已启动") { joystick(!r.joystick) }
                 }
             }
             val wifiCount = r.wifiScan.size.coerceAtLeast(if (r.wifi != null) 1 else 0)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToggleTile(
                     Icons.Rounded.Wifi,
                     "Wi-Fi",
@@ -233,7 +247,7 @@ fun MockScreen(
                         wifiCount > 0 -> "$wifiCount 个 · 关"
                         else -> "未设置"
                     },
-                    r.wifiEnabled, Modifier.weight(1f), hasSubpage = true, onClick = onOpenWifi,
+                    r.wifiEnabled, Modifier.weight(1f).fillMaxHeight(), hasSubpage = true, onClick = onOpenWifi,
                 )
                 ToggleTile(
                     Icons.Rounded.CellTower,
@@ -243,19 +257,19 @@ fun MockScreen(
                         r.cells.isNotEmpty() -> "${r.cells.size} 个 · 关"
                         else -> "未设置"
                     },
-                    r.cellEnabled, Modifier.weight(1f), hasSubpage = true, onClick = onOpenCell,
+                    r.cellEnabled, Modifier.weight(1f).fillMaxHeight(), hasSubpage = true, onClick = onOpenCell,
                 )
             }
             val gnssProfile = r.gnssProfile.takeIf { r.enabled }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToggleTile(Icons.Rounded.SatelliteAlt, "卫星",
                     when {
-                        !s.caps.gnssSimulation -> "需 Android 11+ 与 Xposed"
+                        !s.caps.gnssSimulation -> "当前不可用"
                         gnssProfile != null -> "${app.geoshift.core.Sky.count(gnssProfile)} 颗 · ${gnssProfile.scene.label}"
                         s.settings.gnss -> "${s.settings.satellites} 颗卫星"
                         else -> "点击开启"
                     },
-                    s.settings.gnss || gnssProfile != null, Modifier.weight(1f), enabled = s.caps.gnssSimulation) {
+                    s.settings.gnss || gnssProfile != null, Modifier.weight(1f).fillMaxHeight(), enabled = s.caps.gnssSimulation) {
                     if (gnssProfile != null && !s.settings.gnss) {
                         vm.run("已取消环境卫星特征") { setGnss(false, s.settings.satellites) }
                     } else {
@@ -264,7 +278,7 @@ fun MockScreen(
                     }
                 }
                 ToggleTile(Icons.Rounded.Radar, "记录环境", "采集并保存",
-                    false, Modifier.weight(1f)) {
+                    false, Modifier.weight(1f).fillMaxHeight()) {
                     if (r.enabled || r.wifiEnabled || r.cellEnabled || s.settings.gnss || r.autoCapture) {
                         vm.toast("请先停止当前模拟或自动采集，再手动记录环境")
                     } else {
@@ -281,10 +295,10 @@ fun MockScreen(
                 val lastNote = if (r.autoCaptureLastAt > 0L) " · 上次 ${formatTime(r.autoCaptureLastAt, "HH:mm:ss")}" else ""
                 "移动采集中 · 本次已录 ${r.autoCaptureCount} 条$lastNote"
             } else {
-                "移动过程中自动记录位置、基站、Wi-Fi 与卫星特征（模拟时自动停止）"
+                "开始模拟时自动停止"
             }
             SettingRow(
-                title = "移动自动记录环境",
+                title = "移动时记录环境",
                 subtitle = autoSubtitle,
                 icon = Icons.Rounded.Radar,
                 checked = r.autoCapture,
@@ -292,15 +306,15 @@ fun MockScreen(
             )
             RowDivider()
             SettingRow(
-                title = "采集参数与存储空间",
-                subtitle = "每 ${s.settings.autoCaptureIntervalSec} 秒 · 移动 ≥ ${s.settings.autoCaptureDistanceMeters} 米 · 已存 $autoSavedCount/${s.settings.autoCaptureMaxRecords} 条",
+                title = "采集参数",
+                subtitle = "每 ${s.settings.autoCaptureIntervalSec} 秒 · 移动 ≥ ${s.settings.autoCaptureDistanceMeters} 米",
                 icon = Icons.Rounded.Tune,
-                value = "设置",
+                value = "$autoSavedCount / ${s.settings.autoCaptureMaxRecords}",
                 onClick = { autoCaptureDialog = true },
             )
             LinearProgressIndicator(
                 progress = { (autoSavedCount.toFloat() / s.settings.autoCaptureMaxRecords.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(start = 60.dp, end = 16.dp, bottom = 16.dp).clip(CircleShape),
+                modifier = Modifier.fillMaxWidth().padding(start = 53.dp, end = 14.dp, bottom = 12.dp).clip(CircleShape),
                 color = palette.blue, trackColor = palette.fill, drawStopIndicator = {},
             )
         }
@@ -357,7 +371,7 @@ fun MockScreen(
                 onCopyDiagnostics = {
                     val report = vm.engine.buildDiagnosticReport()
                     clipboard.setText(AnnotatedString(report))
-                    vm.toast("完整诊断报告已复制到剪贴板")
+                    vm.toast("脱敏诊断报告已复制到剪贴板")
                 },
             )
         }
@@ -720,7 +734,7 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(.7.dp, if (on) palette.green.copy(alpha = .28f) else palette.separator, shape).padding(18.dp),
+            .border(.7.dp, if (on) palette.green.copy(alpha = .28f) else palette.separator, shape).padding(horizontal = 15.dp, vertical = 13.dp),
     ) {
         val statusLabel = when {
             on && r.routeFinished -> "路线已走完"
@@ -730,22 +744,38 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
             r.error.isNotEmpty() -> "模拟启动失败"
             else -> "未在模拟"
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            StatusPill(statusLabel, tone = when {
-                r.error.isNotEmpty() -> StatusTone.Error
-                on -> StatusTone.Live
-                else -> StatusTone.Muted
-            })
-            if (on) app.geoshift.ui.components.SessionClock(r.simulationStartedAt)
-        }
-        Spacer(Modifier.size(12.dp))
         val headline = s.positionName.ifBlank { if (r.routeMode) r.routeName else address }
-        Text(headline.ifBlank { if (r.positionSet || on) "模拟位置" else "尚未选点" },
-            style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        CoordinateRow(r.position.lat, r.position.lon, style = MaterialTheme.typography.bodyMedium, color = sub, onCopied = onCopyCoord)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusPill(statusLabel, tone = when {
+                        r.error.isNotEmpty() -> StatusTone.Error
+                        on -> StatusTone.Live
+                        else -> StatusTone.Muted
+                    })
+                    if (on) app.geoshift.ui.components.SessionClock(r.simulationStartedAt)
+                }
+                Spacer(Modifier.size(7.dp))
+                Text(headline.ifBlank { if (r.positionSet || on) "模拟位置" else "尚未选点" },
+                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (r.positionSet || on) CoordinateRow(r.position.lat, r.position.lon, style = MaterialTheme.typography.bodySmall,
+                    color = sub, onCopied = onCopyCoord)
+            }
+            if (!on || !r.routeMode) {
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggle()
+                }, modifier = Modifier.size(52.dp), shape = CircleShape, contentPadding = PaddingValues(0.dp),
+                    colors = if (on) ButtonDefaults.buttonColors(containerColor = palette.red.copy(alpha = .12f), contentColor = palette.red)
+                        else ButtonDefaults.buttonColors()) {
+                    Icon(if (on) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, if (on) "停止模拟" else "开始模拟", Modifier.size(26.dp))
+                }
+            }
+        }
         if (address.isNotBlank() && headline != address && !r.routeMode)
             Text(address, style = MaterialTheme.typography.bodySmall, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (on || r.wifiEnabled || r.cellEnabled || s.settings.gnss) app.geoshift.ui.components.SignalSummary(s)
+        if (r.wifiEnabled || r.cellEnabled || s.settings.gnss || r.gnssProfile != null) app.geoshift.ui.components.SignalSummary(s)
         val fixedBearing = s.settings.fixedBearing
         if (on && (fixedBearing != null || r.routeMode || r.speed > 0.05)) {
             val bearing = fixedBearing?.toDouble() ?: r.bearing
@@ -792,9 +822,9 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
             Spacer(Modifier.size(6.dp))
             Text(r.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        Spacer(Modifier.size(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (on && r.routeMode) {
+        if (on && r.routeMode) {
+            Spacer(Modifier.size(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -807,19 +837,19 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
                     Icon(when { r.routeFinished -> Icons.Rounded.Replay; r.paused -> Icons.Rounded.PlayArrow; else -> Icons.Rounded.Pause }, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp)); Text(when { r.routeFinished -> "重新开始"; r.paused -> "继续"; else -> "暂停" })
                 }
-            }
-            Button(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggle()
-                },
-                modifier = Modifier.weight(1f), shape = CircleShape,
-                colors = if (on) ButtonDefaults.buttonColors(containerColor = palette.red.copy(alpha = .10f), contentColor = palette.red) else ButtonDefaults.buttonColors(),
-                contentPadding = PaddingValues(vertical = 13.dp),
-            ) {
-                Icon(if (on) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (on) "停止模拟" else "开始模拟")
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggle()
+                    },
+                    modifier = Modifier.weight(1f), shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.red.copy(alpha = .10f), contentColor = palette.red),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                ) {
+                    Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("停止模拟")
+                }
             }
         }
     }
@@ -846,6 +876,15 @@ private fun RouteCard(s: AppState, vm: AppViewModel, onPickRoute: () -> Unit) {
         }
         Spacer(Modifier.size(12.dp))
         val st = s.settings
+        if (routeRunning) {
+            var seeking by remember(r.routeId) { mutableStateOf<Float?>(null) }
+            Text("路线进度 ${((seeking ?: r.progress.toFloat()) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.Slider(value = seeking ?: r.progress.toFloat(), onValueChange = { seeking = it },
+                onValueChangeFinished = {
+                    seeking?.let { fraction -> vm.run { seekRoute(r.routeId, fraction.toDouble()) } }
+                    seeking = null
+                })
+        }
         var editSpeed by remember { mutableStateOf(false) }
         Segmented(SpeedMode.entries.map { it.label }, if (st.customSpeed) -1 else st.speedMode.ordinal) { i ->
             val mode = SpeedMode.entries[i]
@@ -1005,7 +1044,7 @@ private fun Diagnostics(
                     }
                 }
                 RowDivider()
-                SettingRow("复制完整诊断报告", "包含设备型号、系统版本、各项状态与完整堆栈（便于反馈适配）",
+                SettingRow("复制脱敏诊断报告", "仅含版本与检查状态，省略坐标、日志和堆栈",
                     icon = Icons.Rounded.ContentCopy, value = "复制", onClick = onCopyDiagnostics)
                 RowDivider()
                 SettingRow("出口 IP 校验", "手动检查公网 IP 定位是否与模拟点一致（IP 无法在模块内伪装，差异大时需代理/VPN）",

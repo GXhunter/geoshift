@@ -40,7 +40,7 @@ internal fun SignalSummary(s: AppState) {
         ?: s.settings.satellites.takeIf { s.settings.gnss }
     val aps = if (r.wifiEnabled) r.wifiScan.size.coerceAtLeast(if (r.wifi != null) 1 else 0) else null
     val cells = r.cells.size.takeIf { r.cellEnabled }
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
         for ((label, count) in listOf("卫星" to satellites, "Wi-Fi" to aps, "小区" to cells)) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(count?.toString() ?: "已关闭", style = (if (count == null) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleMedium).copy(fontFeatureSettings = "tnum"))

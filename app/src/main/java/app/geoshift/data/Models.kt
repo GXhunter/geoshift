@@ -86,6 +86,9 @@ data class Settings(
     val tabBarGlass: Boolean = true,
     val lowPerformanceMode: Boolean = false,
     /** Floating joystick engages direction lock after holding one heading for [joystickLockSeconds]. */
+    val joystickSizeDp: Int = 172,
+    val joystickOpacity: Int = 100,
+    val joystickDock: Boolean = false,
     val joystickAutoLock: Boolean = true,
     val joystickLockSeconds: Int = 3,
     /** Background automatic environment recording thresholds & quota. */
@@ -166,6 +169,7 @@ data class SavedPlace(
     val position: LatLon,
     val address: String = "",
     override val createdAt: Long = System.currentTimeMillis(),
+    val tags: List<String> = emptyList(),
 ) : Record
 
 @Serializable
@@ -178,6 +182,7 @@ data class SavedRoute(
     val waypoints: List<LatLon> = emptyList(),
     val profile: RoadProfile = RoadProfile.STRAIGHT,
     override val createdAt: Long = System.currentTimeMillis(),
+    val tags: List<String> = emptyList(),
 ) : Record {
     val length by lazy { Geo.routeLength(points) }
     val waypointCount get() = if (profile.road && waypoints.isNotEmpty()) waypoints.size else points.size
@@ -601,6 +606,7 @@ data class EnvironmentRecord(
     val simulatedAtCapture: Boolean = false,
     val folder: String = "",
     val autoCaptured: Boolean = false,
+    val tags: List<String> = emptyList(),
 ) : Record
 
 /** How close (metres) the simulated position must be to a saved place to carry its name. */

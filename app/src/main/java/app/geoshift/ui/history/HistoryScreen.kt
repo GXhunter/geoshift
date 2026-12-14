@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
@@ -124,6 +124,8 @@ import app.geoshift.ui.map.EnvironmentMapPreview
 import app.geoshift.ui.map.VectorMap
 import app.geoshift.ui.map.MapCamera
 import app.geoshift.data.DeviceRadioState
+import app.geoshift.data.editCollection
+import app.geoshift.data.duplicates
 import app.geoshift.data.environmentNetworkGen
 import app.geoshift.core.carrierName
 import app.geoshift.ui.theme.Danger
@@ -195,6 +197,8 @@ fun HistoryScreen(
         exportIds = ids.toTypedArray()
         exportSelected.launch("geoshift-environments-${System.currentTimeMillis()}.json")
     }
+    var batchEdit by remember { mutableStateOf("") }
+    var duplicateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
     var createFolderIds by remember { mutableStateOf<Set<String>?>(null) }
     var manageFolders by remember { mutableStateOf(false) }
@@ -237,47 +241,13 @@ fun HistoryScreen(
     }
 
     // Rebuilt only when the records, folder filter, search or order change, not on every simulation tick.
-    val rows = remember(tab, s.places, s.routes, s.environments, selectedFolder, query, sort, view, origin, generation, carrier) { when (tab) {
-        0 -> s.places.map {
-            HistoryRow("locations", it.id, it.name, it.address.ifEmpty { formatCoord(it.position.lat, it.position.lon) }, it.createdAt, Icons.Rounded.Place, it.position)
-        }
-        1 -> s.routes.map {
-            HistoryRow("routes", it.id, it.name, when {
-                it.profile == RoadProfile.FLY -> "飞行 · ${it.waypointCount} 个途经点 · ${formatDistance(it.length)}"
-                !it.profile.road -> "${it.points.size} 个点位 · ${formatDistance(it.length)}路线"
-                else -> "沿道路${it.profile.label} · ${it.waypointCount} 个途经点 · ${formatDistance(it.length)}"
-            }, it.createdAt, Icons.Rounded.Route, it.points.firstOrNull())
-        }
-        else -> s.environments
-            .filter { env ->
-                if (origin != "" && env.autoCaptured != (origin == "自动")) return@filter false
-                if (generation.isNotEmpty() || carrier.isNotEmpty()) {
-                    val cells = buildSimCells(env.cells, android.os.Build.VERSION.SDK_INT)
-                    if (generation.isNotEmpty() && environmentNetworkGen(cells).label != generation) return@filter false
-                    val primary = cells.firstOrNull { it.registered }
-                    if (carrier.isNotEmpty() && primary?.let { carrierName(it.mcc, it.mnc) } != carrier) return@filter false
-                }
-                when (selectedFolder) {
-                    FOLDER_ALL -> true
-                    FOLDER_UNGROUPED -> env.folder.isBlank()
-                    else -> env.folder == selectedFolder
-                }
-            }
-            .map {
-                val folderTag = if (it.folder.isNotBlank()) "[${it.folder}] " else ""
-                HistoryRow("environments", it.id, it.name,
-                    "${folderTag}${if (it.autoCaptured) "自动" else "手动"} · 基站 ${it.cells.size} · Wi-Fi ${it.wifi.size}${it.gnss?.let { g -> " · 卫星 ${g.visibleSatellites} 颗" }.orEmpty()}${if (it.simulatedAtCapture) " · 采集时模拟开启" else ""}",
-                    it.createdAt, Icons.Rounded.Radar, it.position)
-            }
-    }.filter { query.isBlank() || it.name.contains(query, true) || it.detail.contains(query, true) }
-        .let { list ->
-            when (if (tab == 2 && view == 1) Sort.NEWEST else sort) {
-                Sort.CUSTOM -> list
-                Sort.NEWEST -> list.sortedByDescending { it.time }
-                Sort.OLDEST -> list.sortedBy { it.time }
-                Sort.NAME -> list.sortedBy { it.name }
-            }
-        } }
+    val result = remember(tab, s.places, s.routes, s.environments, selectedFolder, query, sort, view, origin, generation, carrier) { mutableStateOf<List<HistoryRow>?>(null) }
+    LaunchedEffect(result) {
+        val filter = HistoryFilter(tab, selectedFolder, query, sort, view, origin, generation, carrier)
+        if (filter.query.isNotEmpty()) kotlinx.coroutines.delay(120)
+        result.value = withContext(Dispatchers.Default) { filter.rows(s) }
+    }
+    val rows = result.value.orEmpty()
 
     Column(Modifier.fillMaxSize().padding(bottom = contentPadding.calculateBottomPadding())) {
         if (selectionMode) {
@@ -343,20 +313,9 @@ fun HistoryScreen(
         }
         val tabs = listOf("位置" to s.places.size, "路线" to s.routes.size, "环境" to s.environments.size)
         if (!selectionMode && !reorderMode) Segmented(tabs.map { (label, n) -> if (n > 0) "$label $n" else label }, tab, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { tab = it }
-        if (!reorderMode && !selectionMode) TextField(
-            value = query, onValueChange = { query = it },
-            placeholder = { Text(when (tab) { 1 -> "搜索路线"; 2 -> "搜索环境记录"; else -> "搜索位置" }) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "清除") } },
-            singleLine = true, shape = androidx.compose.foundation.shape.CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = app.geoshift.ui.theme.palette.fill,
-                unfocusedContainerColor = app.geoshift.ui.theme.palette.fill,
-                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        if (!reorderMode && !selectionMode) app.geoshift.ui.components.CompactSearch(
+            query, when (tab) { 1 -> "搜索路线或标签"; 2 -> "搜索环境或标签"; else -> "搜索位置或标签" }
+        ) { query = it }
         if (tab == 2 && !reorderMode && !selectionMode) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Segmented(listOf("列表", "时间线", "地图"), view, Modifier.weight(1f)) { view = it }
@@ -434,6 +393,8 @@ fun HistoryScreen(
                     Modifier.align(Alignment.BottomStart).background(MaterialTheme.colorScheme.surface.copy(alpha = .92f)).padding(6.dp),
                     style = MaterialTheme.typography.labelSmall)
             }
+        } else if (result.value == null) {
+            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
         } else if (rows.isEmpty()) {
             when {
                 tab == 2 && filters > 0 -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -542,13 +503,22 @@ fun HistoryScreen(
                 }
             }
         }
-        if (selectionMode && selectedIds.isNotEmpty()) {
+        if (selectionMode && selectedIds.isNotEmpty() && result.value != null && rows.any { it.id in selectedIds }) {
             app.geoshift.ui.components.SettingGroup {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
                     if (tab == 2) {
                         TextButton(onClick = { exportRecords(selectedIds) }) { Text("导出") }
                         TextButton(onClick = { moveFolderIds = selectedIds }) { Text("移动") }
                     }
+                    TextButton(onClick = { batchEdit = "添加标签" }) { Text("标签") }
+                    TextButton(onClick = { batchEdit = "批量重命名" }) { Text("重命名") }
+                    TextButton(onClick = {
+                        val source = when (tab) { 0 -> s.places; 1 -> s.routes; else -> s.environments }
+                        val ids = selectedIds
+                        vm.run<Set<String>>(onDone = {
+                            if (it.isEmpty()) vm.toast("选中记录没有完全重复项") else duplicateIds = it
+                        }) { duplicates(source.filter { it.id in ids }) }
+                    }) { Text("去重") }
                     TextButton(onClick = { confirmBatchDelete = true }) {
                         Text("删除（${selectedIds.size}）", color = MaterialTheme.colorScheme.error)
                     }
@@ -583,6 +553,7 @@ fun HistoryScreen(
                 }
                 Spacer(Modifier.size(12.dp))
                 val close = { sheet = null }
+                if (row.key == "routes") s.routes.firstOrNull { it.id == row.id }?.let { RoutePreview(it.points) }
                 val envRecord = if (row.key == "environments") s.environments.firstOrNull { it.id == row.id } else null
                 if (envRecord != null) {
                     EnvironmentRadioStatus(envRecord, vm)
@@ -641,7 +612,7 @@ fun HistoryScreen(
                                 close(); onShowEnvironmentOnMap(envRecord)
                             }
                         }
-                        SheetAction(Icons.Rounded.DriveFileMove, "移动到文件夹") {
+                        SheetAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动到文件夹") {
                             close(); moveFolderIds = setOf(row.id)
                         }
                         SheetAction(Icons.Rounded.Edit, "重命名") { close(); rename = row }
@@ -662,20 +633,37 @@ fun HistoryScreen(
 
     confirmDelete?.let { row ->
         val what = when (row.key) { "locations" -> "位置"; "routes" -> "路线"; else -> "环境记录" }
-        ConfirmDialog("删除$what", "您确定要删除「${row.name}」吗？此操作无法撤销。", confirm = "删除", danger = true,
+        ConfirmDialog("删除$what", "您确定要删除「${row.name}」吗？可在设置的回收站中恢复。", confirm = "删除", danger = true,
             onDismiss = { confirmDelete = null }) {
             vm.run("${what}已成功删除") { delete(kindOf(row.key), setOf(row.id)) }
         }
     }
     // Search or sort can hide selected rows; only visible rows stay selected (and get deleted).
     val visibleIds = remember(rows) { rows.map { it.id }.toSet() }
-    LaunchedEffect(visibleIds) { selectedIds = selectedIds intersect visibleIds }
+    LaunchedEffect(visibleIds, result.value == null) { if (result.value != null) selectedIds = selectedIds intersect visibleIds }
 
+    val batchKind = kindOf(when (tab) { 0 -> "locations"; 1 -> "routes"; else -> "environments" })
+    if (batchEdit.isNotEmpty()) {
+        val tag = batchEdit == "添加标签"
+        InputDialog(batchEdit, initial = "", label = if (tag) "标签名称" else "名称前缀",
+            hint = if (tag) "可通过搜索标签查找记录" else "按显示顺序自动追加编号 1、2、3…",
+            onDismiss = { batchEdit = "" }) { input ->
+            val ids = rows.mapNotNull { it.id.takeIf(selectedIds::contains) }
+            vm.run("已更新 ${ids.size} 条记录") { editCollection(batchKind, ids, input, tag) }
+        }
+    }
+    if (duplicateIds.isNotEmpty()) {
+        val ids = duplicateIds
+        ConfirmDialog("合并重复项", "保留内容相同的最新记录，将 ${ids.size} 条重复记录移入回收站。",
+            confirm = "合并", onDismiss = { duplicateIds = emptySet() }) {
+            vm.run("已合并重复项") { delete(batchKind, ids) }
+        }
+    }
     if (confirmBatchDelete) {
         val what = when (tab) { 0 -> "位置"; 1 -> "路线"; else -> "环境记录" }
         ConfirmDialog(
             "批量删除$what",
-            "确定要删除选中的 ${selectedIds.size} 项$what 吗？此操作无法撤销。",
+            "确定要删除选中的 ${selectedIds.size} 项$what 吗？可在设置的回收站中恢复。",
             confirm = "批量删除",
             danger = true,
             onDismiss = { confirmBatchDelete = false },
@@ -895,43 +883,55 @@ private fun SwipeRow(row: HistoryRow, record: EnvironmentRecord?, device: Device
             }
         },
         backgroundContent = {
-            Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(Danger).padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
+            val swiping = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
+                .background(if (swiping) Danger else MaterialTheme.colorScheme.background)
+                .padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
                 Icon(Icons.Rounded.Delete, "删除", tint = androidx.compose.ui.graphics.Color.White)
             }
         },
     ) {
-        ListItem(
-            headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium) },
-            supportingContent = {
-                Column {
-                    Text(row.detail, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(formatTime(row.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (record != null && device != null) {
-                        val status = remember(record, device) {
-                            val cells = buildSimCells(record.cells, android.os.Build.VERSION.SDK_INT)
-                            val wifi = buildSimWifiScan(record.wifi)
-                            if ((record.cells.isNotEmpty() && cells.isEmpty()) || (record.wifi.isNotEmpty() && wifi.isEmpty()))
-                                null to "记录不完整" else radioStatus(cells, wifi.size, device)
-                        }
-                        Text(when (status.first) {
-                            true -> "●  网络一致"
-                            false -> "●  网络有差异"
-                            null -> "○  ${status.second}"
-                        }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
-                            color = when (status.first) {
-                                true -> MaterialTheme.colorScheme.tertiary
-                                false -> MaterialTheme.colorScheme.error
-                                null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            })
-                    }
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(.6.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(row.icon, size = 30)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(row.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall)
+                    Text(formatTime(row.time, "MM-dd HH:mm"), modifier = Modifier.padding(start = 6.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            },
-            leadingContent = { IconBadge(row.icon) },
-            trailingContent = { Icon(Icons.Rounded.MoreVert, "更多操作（左滑删除）", tint = MaterialTheme.colorScheme.outline) },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            modifier = Modifier.clip(MaterialTheme.shapes.large)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large).clickable(onClick = onClick),
-        )
+                Text(row.detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (record != null && device != null) {
+                    val status = remember(record, device) {
+                        val cells = buildSimCells(record.cells, android.os.Build.VERSION.SDK_INT)
+                        val wifi = buildSimWifiScan(record.wifi)
+                        if ((record.cells.isNotEmpty() && cells.isEmpty()) || (record.wifi.isNotEmpty() && wifi.isEmpty()))
+                            null to "记录不完整" else radioStatus(cells, wifi.size, device)
+                    }
+                    Text(when (status.first) {
+                        true -> "●  网络一致"
+                        false -> "●  网络有差异"
+                        null -> "○  ${status.second}"
+                    }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                        color = when (status.first) {
+                            true -> MaterialTheme.colorScheme.tertiary
+                            false -> MaterialTheme.colorScheme.error
+                            null -> MaterialTheme.colorScheme.onSurfaceVariant
+                        })
+                }
+            }
+            Icon(Icons.Rounded.MoreVert, "更多操作（左滑删除）", Modifier.padding(start = 6.dp).size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -993,4 +993,53 @@ private fun FilterOptions(label: String, options: List<String>, current: String,
             FilterChip(selected = current == option, onClick = { change(option) }, label = { Text(option.ifBlank { "全部" }) })
         }
     }
+}
+
+
+private data class HistoryFilter(
+    val tab: Int, val selectedFolder: String, val query: String, val sort: Sort, val view: Int,
+    val origin: String, val generation: String, val carrier: String,
+) {
+    private fun List<String>.suffix() = if (isEmpty()) "" else joinToString(" #", "  #")
+    fun rows(s: AppState): List<HistoryRow> = when (tab) {
+        0 -> s.places.map {
+            HistoryRow("locations", it.id, it.name, it.address.ifEmpty { formatCoord(it.position.lat, it.position.lon) } + it.tags.suffix(), it.createdAt, Icons.Rounded.Place, it.position)
+        }
+        1 -> s.routes.map {
+            HistoryRow("routes", it.id, it.name, when {
+                it.profile == RoadProfile.FLY -> "飞行 · ${it.waypointCount} 个途经点 · ${formatDistance(it.length)}"
+                !it.profile.road -> "${it.points.size} 个点位 · ${formatDistance(it.length)}路线"
+                else -> "沿道路${it.profile.label} · ${it.waypointCount} 个途经点 · ${formatDistance(it.length)}"
+            } + it.tags.suffix(), it.createdAt, Icons.Rounded.Route, it.points.firstOrNull())
+        }
+        else -> s.environments
+            .filter { env ->
+                if (origin != "" && env.autoCaptured != (origin == "自动")) return@filter false
+                if (generation.isNotEmpty() || carrier.isNotEmpty()) {
+                    val cells = buildSimCells(env.cells, android.os.Build.VERSION.SDK_INT)
+                    if (generation.isNotEmpty() && environmentNetworkGen(cells).label != generation) return@filter false
+                    val primary = cells.firstOrNull { it.registered }
+                    if (carrier.isNotEmpty() && primary?.let { carrierName(it.mcc, it.mnc) } != carrier) return@filter false
+                }
+                when (selectedFolder) {
+                    FOLDER_ALL -> true
+                    FOLDER_UNGROUPED -> env.folder.isBlank()
+                    else -> env.folder == selectedFolder
+                }
+            }
+            .map {
+                val folderTag = if (it.folder.isNotBlank()) "[${it.folder}] " else ""
+                HistoryRow("environments", it.id, it.name,
+                    "${folderTag}${if (it.autoCaptured) "自动" else "手动"} · 基站 ${it.cells.size} · Wi-Fi ${it.wifi.size}${it.gnss?.let { g -> " · 卫星 ${g.visibleSatellites} 颗" }.orEmpty()}${if (it.simulatedAtCapture) " · 采集时模拟开启" else ""}" + it.tags.suffix(),
+                    it.createdAt, Icons.Rounded.Radar, it.position)
+            }
+    }.filter { query.isBlank() || it.name.contains(query, true) || it.detail.contains(query, true) }
+        .let { list ->
+            when (if (tab == 2 && view == 1) Sort.NEWEST else sort) {
+                Sort.CUSTOM -> list
+                Sort.NEWEST -> list.sortedByDescending { it.time }
+                Sort.OLDEST -> list.sortedBy { it.time }
+                Sort.NAME -> list.sortedBy { it.name }
+            }
+        }
 }

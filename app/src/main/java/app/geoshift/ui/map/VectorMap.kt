@@ -133,6 +133,8 @@ fun VectorMap(
     onBearingChanged: (Double) -> Unit = {},
     onTap: (LatLon) -> Unit,
     onLongPress: (LatLon) -> Unit,
+    retryStyle: Int = 0,
+    onOfflineStyle: (Boolean) -> Unit = {},
     onSelectEnvironment: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -199,9 +201,20 @@ fun VectorMap(
         camera.zoom = zoom
         layers.centerOn(request.target, zoom, request.bearing, animate = !lowPerformanceMode)
     }
-    LaunchedEffect(online, dark, source, layers) {
+    val offlineChanged = rememberUpdatedState(onOfflineStyle)
+    LaunchedEffect(online, dark, source, layers, retryStyle) {
+        offlineChanged.value(false)
         MapLibre.setConnected(online)
-        layers.style(styleSpecFor(online, dark, source), if (online) source else MapSource.VECTOR)
+        val requested = styleSpecFor(online, dark, source)
+        layers.style(requested, if (online) source else MapSource.VECTOR)
+        // A missing remote style otherwise prevents even local route and marker layers from appearing.
+        if (requested.url != null) {
+            kotlinx.coroutines.delay(6500)
+            if (!layers.destroyed && !layers.hasStyle()) {
+                layers.style(styleSpecFor(false, dark, source), MapSource.VECTOR)
+                offlineChanged.value(true)
+            }
+        }
     }
     LaunchedEffect(route, routeEditing, anchors, layers) { layers.route(route, routeEditing, anchors) }
     LaunchedEffect(environments, selectedEnvironmentIds, layers) { layers.environments(environments, selectedEnvironmentIds) }
@@ -213,7 +226,7 @@ fun VectorMap(
 }
 
 private fun styleSpecFor(online: Boolean, dark: Boolean, source: MapSource): StyleSpec = when {
-    !online -> StyleSpec(null, OFFLINE_STYLE)
+    !online -> StyleSpec(null, if (dark) OFFLINE_STYLE.replace("#E9ECF2", "#171B25") else OFFLINE_STYLE)
     source == MapSource.OSM -> StyleSpec(null, osmStyle(dark))
     source == MapSource.AMAP -> StyleSpec(null, amapStyle(dark))
     source == MapSource.SATELLITE -> StyleSpec(null, SATELLITE_STYLE)
@@ -439,7 +452,7 @@ private class VectorLayers(
                 onBearingChanged(p.bearing)
             }
             m.addOnCameraIdleListener {
-                if (!switching && envList.size >= 40 && clusterZoom != camera.zoom.toInt()) pushEnvironments()
+                if (!switching && envList.size >= 40) pushEnvironments()
             }
             m.addOnMapClickListener { latLng ->
                 if (!editing && envList.isNotEmpty()) {
@@ -458,7 +471,7 @@ private class VectorLayers(
                     }.getOrNull()
                     if (!hitId.isNullOrEmpty()) {
                         val target = clusterTargets[hitId]
-                        if (target == null) onSelectEnvironment(hitId)
+                        if (target == null || clusterZoom >= 18) onSelectEnvironment(hitId)
                         else centerOn(target, (camera.zoom + 2).coerceAtMost(18.0), null, false)
                         return@addOnMapClickListener true
                     }
@@ -474,6 +487,8 @@ private class VectorLayers(
     }
 
     private var switching = false
+
+    fun hasStyle() = style != null
 
     fun style(next: StyleSpec, nextSource: MapSource) {
         if (destroyed || next == spec) return
@@ -587,7 +602,12 @@ private class VectorLayers(
         val loaded = style ?: return
         clusterZoom = camera.zoom.toInt()
         clusterTargets.clear()
-        val features = captureMarkers(envList, selectedEnvIds, clusterZoom).map { (env, count) ->
+        val corners = runCatching {
+            val region = (map ?: return).projection.visibleRegion
+            listOfNotNull(region.nearLeft, region.nearRight, region.farLeft, region.farRight).map { it.stored() }
+        }.getOrDefault(emptyList())
+        val visible = inView(envList, camera.target, corners, clusterZoom)
+        val features = captureMarkers(visible, selectedEnvIds, clusterZoom).map { (env, count) ->
             val sel = env.id in selectedEnvIds
             val icon = when {
                 count > 1 -> {

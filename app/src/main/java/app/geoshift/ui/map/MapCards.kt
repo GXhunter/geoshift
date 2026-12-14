@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,7 +98,7 @@ internal fun BottomCard(animate: Boolean = true, modifier: Modifier = Modifier, 
         modifier.fillMaxWidth()
             .let { if (animate) it.animateContentSize() else it }
             .glass(MaterialTheme.shapes.extraLarge, elevation = 8.dp)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
     ) { content() }
 }
 
@@ -128,7 +128,7 @@ internal fun StatusCard(
             if (kotlin.math.abs(distance) > threshold) expanded = distance < 0
         }) { _, dy -> distance += dy }
     }) {
-        Box(Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "收起状态" else "展开状态") { expanded = !expanded }.padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "收起状态" else "展开状态") { expanded = !expanded }.padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,7 +226,7 @@ internal fun StatusCard(
                         !hasPin -> "点地图选点，或从收藏中选择位置 / 路线"
                         address.isNotEmpty() -> address
                         r.enabled -> "所有定位来源都在这个点"
-                        else -> "点地图选点，或直接在此处开始"
+                        else -> "轻点地图更换位置"
                     },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -265,7 +265,7 @@ internal fun StatusCard(
                 },
                 shape = CircleShape, shadowElevation = 2.dp,
                 color = if (r.enabled) Danger else MaterialTheme.colorScheme.primary,
-                contentColor = Color.White, modifier = Modifier.size(60.dp),
+                contentColor = Color.White, modifier = Modifier.size(54.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -302,7 +302,7 @@ internal fun StatusCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "还有权限或模块未配置", style = MaterialTheme.typography.bodySmall,
+                    "定位设置待完成", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f),
                 )
                 Text("去设置", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -489,6 +489,8 @@ internal fun RouteEditorCard(
     canUndo: Boolean,
     startEnabled: Boolean,
     starting: Boolean,
+    canRedo: Boolean,
+    onRedo: () -> Unit,
     animate: Boolean = true,
     onToggleNodes: () -> Unit,
     onFocusNode: (LatLon) -> Unit,
@@ -683,40 +685,38 @@ internal fun RouteEditorCard(
                 }
             }
         }
-        // Five choices do not fit a narrow phone; let the row scroll instead of clipping.
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoadProfile.entries.forEach { p ->
-                FilterChip(selected = p == profile, onClick = { onProfile(p) }, label = { Text(p.label) }, shape = CircleShape)
-            }
+        val modes = RoadProfile.entries
+        val largeText = LocalDensity.current.fontScale > 1.3f
+        val modeLayout = if (largeText) Modifier.horizontalScroll(rememberScrollState()).width(420.dp)
+            else Modifier.fillMaxWidth()
+        app.geoshift.ui.components.Segmented(modes.map { it.label }, modes.indexOf(profile), modeLayout) { i ->
+            if (!starting) onProfile(modes[i])
         }
+        Spacer(Modifier.size(5.dp))
         if (roadStatus != null) Text(
             roadStatus, style = MaterialTheme.typography.bodySmall,
             color = if (roadFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.size(8.dp))
-        // Undo/clear are icon-only to leave enough width for the save/start pair on 360dp phones.
-        val compactPrimary = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.size(40.dp)) {
+        val compact = PaddingValues(horizontal = 4.dp, vertical = 9.dp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onUndo, enabled = canUndo && !starting) {
                 Icon(Icons.AutoMirrored.Rounded.Undo, "撤销", Modifier.size(20.dp))
             }
-            IconButton(onClick = onClear, enabled = count > 0, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onRedo, enabled = canRedo && !starting) {
+                Icon(Icons.AutoMirrored.Rounded.Redo, "重做", Modifier.size(20.dp))
+            }
+            IconButton(onClick = onClear, enabled = count > 0 && !starting) {
                 Icon(Icons.Rounded.DeleteSweep, "清空", Modifier.size(20.dp))
             }
-            Button(onClick = onSave, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compactPrimary) {
-                Text(
-                    if (editingName.isNotEmpty()) "保存修改" else "保存路线",
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Button(onClick = onStart, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compactPrimary) {
-                Text(if (starting) "启动中" else "开始", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            androidx.compose.material3.FilledTonalButton(
+                onClick = onSave, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compact,
+            ) { Text("保存", maxLines = 1) }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onStart, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compact) {
+                if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("开始", maxLines = 1)
             }
         }
     }

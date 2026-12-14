@@ -165,6 +165,12 @@ fun GeoshiftApp(
             }
             if (!firstDraw || s == null) Splash() else Root(s, vm, onOpen, onExport, onImport, onImportGpx, onExportGpx)
         }
+        val warning by app.geoshift.data.storageWarning.collectAsStateWithLifecycle()
+        if (warning.isNotBlank()) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {}, title = { Text("存储提示") }, text = { Text(warning) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { app.geoshift.data.storageWarning.value = "" }) { Text("知道了") } })
+        }
         val frameworkHelp by vm.frameworkHelp.collectAsStateWithLifecycle()
         if (frameworkHelp) {
             androidx.compose.material3.AlertDialog(
@@ -213,6 +219,20 @@ private fun Root(
         onDispose { routeEndToken++ }
     }
     var focusedEnvironmentId by remember { mutableStateOf<String?>(null) }
+    val shortcut by vm.shortcut.collectAsStateWithLifecycle()
+    var confirmStop by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(shortcut) {
+        when (shortcut) {
+            "app.geoshift.map" -> { page = Page.MAIN; tab = Tab.MAP }
+            "app.geoshift.history" -> { page = Page.MAIN; tab = Tab.HISTORY }
+            "app.geoshift.stop" -> confirmStop = true
+        }
+        vm.shortcut.compareAndSet(shortcut, null)
+    }
+    if (confirmStop) app.geoshift.ui.components.ConfirmDialog("停止全部任务", "确认停止模拟、摇杆及自动采集？",
+        confirm = "停止", onDismiss = { confirmStop = false }) {
+        vm.run("已停止全部任务") { stopEverything() }
+    }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -368,7 +388,7 @@ private fun Root(
     }
 }
 
-private val TAB_BAR_HEIGHT = 64.dp
+private val TAB_BAR_HEIGHT = 60.dp
 
 /**
  * Soft drop shadow drawn only outside the capsule. A regular shadow sits under the whole shape and
@@ -479,7 +499,7 @@ private fun TabBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box {
-                        Icon(t.icon, null, tint = tint, modifier = Modifier.size(25.dp))
+                        Icon(t.icon, null, tint = tint, modifier = Modifier.size(23.dp))
                         // The console tab carries a green dot while anything is being simulated.
                         if (t == Tab.MOCK && simulating) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp)
                             .size(9.dp).clip(CircleShape).background(p.green))

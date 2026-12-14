@@ -26,6 +26,8 @@ internal fun migrateLegacySettings(raw: String, decoded: Settings): Settings {
     return if ("autoAltitude" !in obj && decoded.altitude != 0.0) decoded.copy(autoAltitude = false) else decoded
 }
 
+internal val storageWarning = MutableStateFlow("")
+
 private val SETTINGS_JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 /** A value kept as one JSON file, replaced atomically on every write. */
@@ -44,14 +46,16 @@ private class JsonFile<T>(
 
     fun exists(): Boolean = baseFile.exists() || backupFile.exists()
 
-    fun read(): T = try {
+    fun read(strict: Boolean = false): T = try {
         if (!exists()) default()
         else if (migrate == null) file.openRead().use { json.decodeFromStream(serializer, it) }
         else {
             val raw = String(file.readFully())
             migrate(raw, json.decodeFromString(serializer, raw))
         }
-    } catch (_: Throwable) {
+    } catch (error: Exception) {
+        if (strict) throw error
+        storageWarning.value = "部分设置读取失败，请检查存储空间。"
         // Unreadable: keep it aside (the next save would replace it) and start from the default.
         val source = if (baseFile.exists()) baseFile else backupFile
         if (source.exists()) runCatching { source.copyTo(File(baseFile.path + ".unreadable"), overwrite = true) }
@@ -75,11 +79,17 @@ private class JsonFile<T>(
     }
 
     fun writeAsync(value: T) {
-        diskWriter.execute { runCatching { write(value) } }
+        diskWriter.execute {
+            repeat(3) { attempt ->
+                try { write(value); return@execute }
+                catch (_: Exception) { if (attempt < 2) Thread.sleep(100L shl attempt) }
+            }
+            storageWarning.value = "部分设置未能保存，请检查存储空间后重新保存。"
+        }
     }
 }
 
-/** Persistence strategy for a [RecordList]. All writes are ordered on [diskWriter]. */
+/** Persistence strategy for a [RecordList]. Record writes finish before the corresponding StateFlow update. */
 internal interface RecordStorage<T : Record> {
     fun readAll(): List<T>
     fun writeAll(list: List<T>)
@@ -87,12 +97,6 @@ internal interface RecordStorage<T : Record> {
     fun writeItem(list: List<T>, item: T) = writeAll(list)
     fun writeItems(list: List<T>, items: List<T>) = writeAll(list)
     fun removeItems(list: List<T>, removedIds: Set<String>) = writeAll(list)
-}
-
-private class SingleFileStorage<T : Record>(dir: File, name: String, serializer: KSerializer<T>) : RecordStorage<T> {
-    private val file = JsonFile(dir, name, ListSerializer(serializer)) { emptyList() }
-    override fun readAll(): List<T> = file.read()
-    override fun writeAll(list: List<T>) = file.writeAsync(list)
 }
 
 @Serializable
@@ -103,106 +107,27 @@ private data class RouteMeta(
     val createdAt: Long = 0L,
 )
 
-/**
- * Splits routes into a tiny metadata index (`routes-meta.json`) plus one file per route
- * (`routes/<id>.json`). Reordering routes only rewrites the metadata index instead of
- * re-serialising megabytes of route coordinates; migrates legacy `routes.json` seamlessly.
- */
-private class SplitRouteStorage(dir: File) : RecordStorage<SavedRoute> {
-    private val legacyFile = JsonFile(dir, "routes.json", ListSerializer(SavedRoute.serializer())) { emptyList() }
-    private val metaFile = JsonFile(dir, "routes-meta.json", ListSerializer(RouteMeta.serializer())) { emptyList() }
-    private val routesDir = File(dir, "routes")
-
-    private fun routeFile(id: String): JsonFile<SavedRoute?> {
-        val safe = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return JsonFile(routesDir, "$safe.json", SavedRoute.serializer().nullable) { null }
-    }
-
-    private fun metaOf(list: List<SavedRoute>) = list.map { RouteMeta(it.id, it.name, it.profile, it.createdAt) }
-
-    override fun readAll(): List<SavedRoute> {
-        if (metaFile.exists()) {
-            val metas = metaFile.read()
-            return metas.mapNotNull { m -> routeFile(m.id).read() }
-        }
-        if (!legacyFile.exists()) return emptyList()
-        val legacy = legacyFile.read()
-        // Migrate legacy monolithic routes.json into split files on the same disk thread;
-        // only delete the legacy file once all route files and metadata index are safely written.
-        routesDir.mkdirs()
-        var migratedAll = true
-        for (r in legacy) runCatching { routeFile(r.id).write(r) }.onFailure { migratedAll = false }
-        if (migratedAll && runCatching { metaFile.write(metaOf(legacy)) }.isSuccess) {
-            runCatching { legacyFile.delete() }
-        }
-        return legacy
-    }
-
-    override fun writeAll(list: List<SavedRoute>) {
-        val metas = metaOf(list)
-        diskWriter.execute {
-            runCatching {
-                routesDir.mkdirs()
-                val keepNames = HashSet<String>(list.size)
-                for (r in list) {
-                    val f = routeFile(r.id)
-                    keepNames.add(f.baseFile.name)
-                    f.write(r)
-                }
-                routesDir.listFiles()?.forEach { child ->
-                    if (child.name !in keepNames) child.delete()
-                }
-                metaFile.write(metas)
-            }
-        }
-    }
-
-    override fun writeOrder(list: List<SavedRoute>) {
-        metaFile.writeAsync(metaOf(list))
-    }
-
-    override fun writeItem(list: List<SavedRoute>, item: SavedRoute) {
-        val metas = metaOf(list)
-        diskWriter.execute {
-            runCatching {
-                routesDir.mkdirs()
-                routeFile(item.id).write(item)
-                metaFile.write(metas)
-            }
-        }
-    }
-
-    override fun writeItems(list: List<SavedRoute>, items: List<SavedRoute>) {
-        val metas = metaOf(list)
-        diskWriter.execute {
-            runCatching {
-                routesDir.mkdirs()
-                for (item in items) routeFile(item.id).write(item)
-                metaFile.write(metas)
-            }
-        }
-    }
-
-    override fun removeItems(list: List<SavedRoute>, removedIds: Set<String>) {
-        val metas = metaOf(list)
-        diskWriter.execute {
-            runCatching {
-                for (id in removedIds) routeFile(id).delete()
-                if (list.isEmpty()) routesDir.listFiles()?.forEach { it.delete() }
-                metaFile.write(metas)
-            }
-        }
+/** Read-only migration. A missing route aborts the transaction and leaves the old files intact. */
+private fun legacyRoutes(dir: File): List<SavedRoute> {
+    val index = JsonFile(dir, "routes-meta.json", ListSerializer(RouteMeta.serializer())) { emptyList() }
+    if (!index.exists()) return JsonFile(dir, "routes.json", ListSerializer(SavedRoute.serializer())) { emptyList() }.read(true)
+    return index.read(true).map { meta ->
+        Validate.id(meta.id)
+        val route = JsonFile(File(dir, "routes"), "${meta.id}.json", SavedRoute.serializer().nullable) { null }.read(true)
+        checkNotNull(route).also { check(it.id == meta.id) }
     }
 }
 
-/** A list of records with ordered async persistence. */
 class RecordList<T : Record> internal constructor(
     private val storage: RecordStorage<T>,
     private val awaitReady: () -> Unit = {},
     private val limit: Int = Validate.MAX_RECORDS,
+    private val database: RecordDatabase? = null,
 ) {
-    internal constructor(dir: File, name: String, serializer: KSerializer<T>, awaitReady: () -> Unit = {}) :
-        this(SingleFileStorage(dir, name, serializer), awaitReady)
+    private val lock: Any = database ?: this
+    private fun publish(next: List<T>) {
+        if (database == null) flow.value = next else database.publish { flow.value = next }
+    }
 
     private val flow = MutableStateFlow<List<T>>(emptyList())
     val items: StateFlow<List<T>> = flow.asStateFlow()
@@ -219,20 +144,20 @@ class RecordList<T : Record> internal constructor(
     /** Selects removals from the same snapshot used to insert the new record. */
     internal fun putPruning(item: T, removals: (List<T>) -> Set<String>) {
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val current = flow.value
             val removed = removals(current)
             val next = listOf(item) + current.filter { it.id != item.id && it.id !in removed }
             if (next.size > limit) fail("记录已达 ${limit} 条，请先导出并清理。")
-            flow.value = next
             if (removed.isEmpty()) storage.writeItem(next, item) else storage.writeAll(next)
+            publish(next)
         }
     }
 
     /** Replaces an existing record in place so custom ordering is preserved; prepends if absent. */
     fun replaceInPlace(item: T) {
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val current = flow.value
             val index = current.indexOfFirst { it.id == item.id }
             val next = if (index >= 0) current.toMutableList().apply { set(index, item) }
@@ -240,30 +165,30 @@ class RecordList<T : Record> internal constructor(
                 if (current.size + 1 > limit) fail("记录已达 ${limit} 条，请先导出并清理。")
                 listOf(item) + current
             }
-            flow.value = next
             storage.writeItem(next, item)
+            publish(next)
         }
     }
 
     /** Moves the record with [id] to the top (index 0). */
     fun moveToTop(id: String) {
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val current = flow.value
             val index = current.indexOfFirst { it.id == id }
             if (index <= 0) return
             val next = current.toMutableList()
             val item = next.removeAt(index)
             next.add(0, item)
-            flow.value = next
             storage.writeOrder(next)
+            publish(next)
         }
     }
 
     /** Moves the record with [id] by [delta] positions (-1 up, +1 down). */
     fun moveBy(id: String, delta: Int) {
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val current = flow.value
             val index = current.indexOfFirst { it.id == id }
             if (index < 0) return
@@ -272,8 +197,8 @@ class RecordList<T : Record> internal constructor(
             val next = current.toMutableList()
             val item = next.removeAt(index)
             next.add(target, item)
-            flow.value = next
             storage.writeOrder(next)
+            publish(next)
         }
     }
 
@@ -287,51 +212,51 @@ class RecordList<T : Record> internal constructor(
     fun putAll(items: List<T>) {
         if (items.isEmpty()) return
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             if (!fits(items)) fail("记录已达 ${limit} 条，请先导出并清理。")
             val unique = items.distinctBy { it.id }
             val ids = unique.mapTo(HashSet()) { it.id }
             val next = unique + flow.value.filter { it.id !in ids }
-            flow.value = next
             storage.writeItems(next, unique)
+            publish(next)
         }
     }
 
     fun remove(ids: Set<String>) {
         if (ids.isEmpty()) return
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val next = flow.value.filter { it.id !in ids }
-            flow.value = next
             storage.removeItems(next, ids)
+            publish(next)
         }
     }
 
     /** Atomically transforms existing records in place (writes once when at least one entry changed). */
     fun updateAll(transform: (T) -> T) {
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val current = flow.value
             val next = current.map(transform)
             if (next != current) {
-                flow.value = next
                 storage.writeAll(next)
+                publish(next)
             }
         }
     }
 
     fun clear() {
         awaitReady()
-        synchronized(this) {
+        synchronized(lock) {
             val removed = flow.value.mapTo(HashSet()) { it.id }
-            flow.value = emptyList()
             storage.removeItems(emptyList(), removed)
+            publish(emptyList())
         }
     }
 }
 
 /**
- * All of the app's own state. Records and settings live in JSON files under filesDir; the runtime is
+ * All of the app's own state. Records live in SQLite and settings in JSON files under filesDir; the runtime is
  * kept in memory and saved only on important changes (a playing route changes it every second).
  */
 class Store(context: Context) {
@@ -377,14 +302,39 @@ class Store(context: Context) {
     private val _environmentFolders = MutableStateFlow<List<String>>(emptyList())
     val environmentFolders: StateFlow<List<String>> = _environmentFolders.asStateFlow()
 
-    val places = RecordList(dir, "places.json", SavedPlace.serializer(), ::awaitReady)
-    val routes = RecordList(SplitRouteStorage(dir), ::awaitReady)
-    val wifiPresets = RecordList(dir, "wifi.json", WifiPreset.serializer(), ::awaitReady)
-    val cellPresets = RecordList(dir, "cells.json", CellPreset.serializer(), ::awaitReady)
-    val environments = RecordList(
-        SingleFileStorage(dir, "environments.json", EnvironmentRecord.serializer()),
-        ::awaitReady, limit = Validate.MAX_ENVIRONMENTS,
-    )
+    internal val database = RecordDatabase(dir)
+    val trashCount = database.trashCount.asStateFlow()
+    @Volatile private var unavailable = false
+    private fun requireStorage() {
+        awaitReady()
+        if (unavailable) fail("记录库未能打开，已暂停写入以保护原数据。请检查空间并重启。")
+    }
+    private fun <T : Record> records(kind: RecordKind, codec: KSerializer<T>, limit: Int = Validate.MAX_RECORDS) =
+        RecordList(database.Table(kind.name, codec), ::requireStorage, limit, database)
+
+    val places = records(RecordKind.PLACES, SavedPlace.serializer())
+    val routes = records(RecordKind.ROUTES, SavedRoute.serializer())
+    val wifiPresets = records(RecordKind.WIFI, WifiPreset.serializer())
+    val cellPresets = records(RecordKind.CELLS, CellPreset.serializer())
+    val environments = records(RecordKind.ENVIRONMENTS, EnvironmentRecord.serializer(), Validate.MAX_ENVIRONMENTS)
+
+    internal fun <T> transaction(action: () -> T): T {
+        requireStorage()
+        return database.transaction(action)
+    }
+
+    private fun migrateRecords() {
+        fun <T : Record> copy(kind: RecordKind, file: String, codec: KSerializer<T>) {
+            val rows = JsonFile(dir, file, ListSerializer(codec)) { emptyList() }.read(true)
+            database.Table(kind.name, codec).writeAll(rows)
+        }
+        copy(RecordKind.PLACES, "places.json", SavedPlace.serializer())
+        copy(RecordKind.WIFI, "wifi.json", WifiPreset.serializer())
+        copy(RecordKind.CELLS, "cells.json", CellPreset.serializer())
+        copy(RecordKind.ENVIRONMENTS, "environments.json", EnvironmentRecord.serializer())
+        database.Table(RecordKind.ROUTES.name, SavedRoute.serializer()).writeAll(legacyRoutes(dir))
+        database.writeNames("folders", envFoldersFile.read(true))
+    }
 
     init {
         // Load all store files on the single ordered disk thread so Application.onCreate never blocks on IO.
@@ -404,13 +354,23 @@ class Store(context: Context) {
                     _logs.value = logFile.read()
                     _sdkKey.value = sdkKeyFile.read()
                     _sdkStyleId.value = sdkStyleIdFile.read()
-                    _environmentFolders.value = envFoldersFile.read().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 }
+                database.open(::migrateRecords)
+                _environmentFolders.value = database.names("folders").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 places.loadFromDisk()
                 routes.loadFromDisk()
                 wifiPresets.loadFromDisk()
                 cellPresets.loadFromDisk()
                 environments.loadFromDisk()
+                // Delete legacy copies only after committing and reading back the complete database.
+                for (file in listOf("places","routes","routes-meta","wifi","cells","environments","env-folders")) {
+                    AtomicFile(File(dir, "$file.json")).delete()
+                }
+                File(dir, "routes").listFiles()?.filter { it.extension == "json" }?.forEach { it.delete() }
+            } catch (e: Exception) {
+                unavailable = true
+                storageWarning.value = "记录库读取失败，已暂停写入。请检查存储空间并重启，请勿卸载。"
+                storageWarning.value += "（${e.javaClass.simpleName}）"
             } finally {
                 _ready.value = true
                 initLatch.countDown()
@@ -487,8 +447,7 @@ class Store(context: Context) {
     }
 
     fun updateEnvironmentFolders(change: (List<String>) -> List<String>): List<String> {
-        awaitReady()
-        synchronized(this) {
+        return transaction {
             val prev = _environmentFolders.value
             val next = change(prev)
                 .map { it.trim() }
@@ -496,13 +455,13 @@ class Store(context: Context) {
                 .distinct()
                 .take(Validate.MAX_FOLDERS)
             if (next != prev) {
-                _environmentFolders.value = next
-                envFoldersFile.writeAsync(next)
+                database.writeNames("folders", next)
+                database.publish { _environmentFolders.value = next }
             }
-            return next
+            next
         }
     }
 
     fun environmentsStorageBytes(): Long =
-        File(dir, "environments.json").takeIf { it.exists() }?.length() ?: 0L
+        if (unavailable) 0L else database.bytes(RecordKind.ENVIRONMENTS.name)
 }

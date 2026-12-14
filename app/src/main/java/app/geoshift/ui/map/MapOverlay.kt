@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,9 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,35 +67,29 @@ internal fun SearchBar(
     onClear: () -> Unit,
 ) {
     Box(Modifier.glass(CircleShape, palette.glass.copy(alpha = .96f), palette.glassEdge)) {
-        TextField(
-            value = query,
-            onValueChange = onQuery,
-            placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-            leadingIcon = {
-                Icon(
-                    Icons.Rounded.Search, null,
-                    tint = if (routeMode) palette.blue else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            trailingIcon = {
-                when {
-                    searching -> CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    query.isNotEmpty() -> IconButton(onClick = onClear) { Icon(Icons.Rounded.Close, "清除") }
-                }
-            },
-            singleLine = true,
+        androidx.compose.foundation.text.BasicTextField(
+            value = query, onValueChange = onQuery, singleLine = true,
+            modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) },
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.blue),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) },
-        )
+        ) { field ->
+            Row(Modifier.heightIn(min = 46.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(20.dp),
+                    tint = if (routeMode) palette.blue else MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                    if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    field()
+                }
+                when {
+                    searching -> CircularProgressIndicator(modifier = Modifier.padding(end = 14.dp).size(18.dp), strokeWidth = 2.dp)
+                    query.isNotEmpty() -> IconButton(onClick = onClear) { Icon(Icons.Rounded.Close, "清除") }
+                }
+            }
+        }
     }
 }
 

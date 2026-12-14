@@ -39,6 +39,10 @@ class SimulationService : Service() {
     private var manager: LocationManager? = null
     @Volatile private var providers = false
     @Volatile private var destroyed = false
+    private var cachedPoint: app.geoshift.core.LatLon? = null
+    private var cachedPlaces: List<*>? = null
+    private var cachedEnvironments: List<*>? = null
+    private var cachedName = ""
     private var shownNotifKey: String? = null
 
     override fun onCreate() {
@@ -190,7 +194,20 @@ class SimulationService : Service() {
             engine.advanceRoute()
             val s = engine.store.settings.value
             val now = engine.store.runtime.value
-            val name = positionName(now, engine.store.places.items.value, engine.store.environments.items.value)
+            val places = engine.store.places.items.value
+            val environments = engine.store.environments.items.value
+            if (now.routeMode) {
+                cachedPoint = null
+                cachedPlaces = null
+                cachedEnvironments = null
+                cachedName = ""
+            } else if (now.position != cachedPoint || places !== cachedPlaces || environments !== cachedEnvironments) {
+                cachedPoint = now.position
+                cachedPlaces = places
+                cachedEnvironments = environments
+                cachedName = positionName(now, places, environments)
+            }
+            val name = cachedName
             val text = when {
                 now.paused -> "路线已暂停；保持当前位置"
                 name.isNotEmpty() -> "正在模拟：$name"

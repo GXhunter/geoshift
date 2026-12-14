@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="map" android:shortcutShortLabel="@string/shortcut_map" android:icon="@mipmap/ic_launcher">
+        <intent android:action="app.geoshift.map" android:targetPackage="app.geoshift" android:targetClass="app.geoshift.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="history" android:shortcutShortLabel="@string/shortcut_history" android:icon="@mipmap/ic_launcher">
+        <intent android:action="app.geoshift.history" android:targetPackage="app.geoshift" android:targetClass="app.geoshift.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="stop" android:shortcutShortLabel="@string/shortcut_stop" android:icon="@mipmap/ic_launcher">
+        <intent android:action="app.geoshift.stop" android:targetPackage="app.geoshift" android:targetClass="app.geoshift.MainActivity"/>
+    </shortcut>
+</shortcuts>

@@ -1,5 +1,13 @@
 package app.geoshift.ui.settings
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import app.geoshift.data.Backup
+import app.geoshift.data.BackupStreams
+import app.geoshift.data.fail
+import app.geoshift.data.formatStorageSize
+import app.geoshift.ui.RestoreDialog
+
 import android.os.Build
 
 import androidx.compose.foundation.horizontalScroll
@@ -160,6 +168,7 @@ fun SettingsScreen(
 
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var capture by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
     val homeScroll = rememberScrollState()
     androidx.activity.compose.BackHandler(enabled = category != null) { category = null }
     if (capture) app.geoshift.ui.mock.AutoCaptureConfigDialog(s, vm) { capture = false }
@@ -170,37 +179,68 @@ fun SettingsScreen(
                 .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
         ) {
             if (title == null) {
-                PageHeader("设置")
-                SectionTitle("模拟与显示")
-                SettingGroup {
-                    SettingRow("模拟设置", "方式、范围与精度", Icons.Rounded.Tune,
-                        value = if (st.xposed) "Xposed" else "标准", onClick = { category = "模拟设置" })
-                    RowDivider()
-                    SettingRow("地图与外观", "图层、Key 与主题", Icons.Rounded.Palette,
-                        value = st.theme.label, onClick = { category = "地图与外观" })
-                    RowDivider()
-                    SettingRow("摇杆", "方向锁定与操作偏好", Icons.Rounded.Timer, onClick = { category = "摇杆" })
+                PageHeader("设置") {
+                    TextButton(onClick = { category = "关于" }) {
+                        Text("Geoshift  ${s.version}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                SectionTitle("环境与数据")
-                SettingGroup {
-                    SettingRow("采集与存储", "已存 ${s.environments.size} 条", Icons.Rounded.Layers,
-                        value = "每 ${st.autoCaptureIntervalSec} 秒", onClick = { capture = true })
-                    RowDivider()
-                    SettingRow("备份与数据管理", "导入、导出与清理", Icons.Rounded.Download, onClick = { category = "数据管理" })
-                }
-                SectionTitle("系统")
-                SettingGroup {
-                    SettingRow("权限与模块", icon = Icons.Rounded.VerifiedUser,
-                        value = if (s.caps.hookActive) "模块运行中" else "检查", onClick = onOpenSetup)
-                    RowDivider()
-                    SettingRow("高级设置", "隐私保护与上报策略", Icons.Rounded.Build, onClick = { category = "高级设置" })
-                    RowDivider()
-                    SettingRow("诊断日志", icon = Icons.Rounded.ContentCopy, onClick = { category = "诊断日志" })
-                    RowDivider()
-                    SettingRow("关于 Geoshift", icon = Icons.Rounded.Info, value = s.version, onClick = { category = "关于" })
+                app.geoshift.ui.components.CompactSearch(search, "搜索设置") { search = it }
+                if (search.isNotBlank()) {
+                    val matches = listOf(
+                        "模拟设置" to "精度 范围 高度 海拔 上报间隔 模拟方式",
+                        "地图与外观" to "地图 图层 高德 Key 主题 震动 玻璃 低性能",
+                        "摇杆" to "方向锁定 尺寸 透明度 贴边",
+                        "采集与存储" to "移动 距离 自动采集 存储上限",
+                        "数据管理" to "备份 恢复 导入 导出 清理 回收站 重置 默认",
+                        "权限与模块" to "通知 悬浮窗 设置引导",
+                        "高级设置" to "隐私 上报策略",
+                        "诊断日志" to "错误 脱敏报告",
+                        "关于" to "版本 Geoshift"
+                    ).filter { (it.first + it.second).contains(search.trim(), true) }
+                    SectionTitle(if (matches.isEmpty()) "没有匹配项" else "搜索结果")
+                    SettingGroup {
+                        matches.forEach { (name, detail) ->
+                            SettingRow(name, detail, icon = Icons.Rounded.Tune, onClick = {
+                                when (name) {
+                                    "采集与存储" -> capture = true
+                                    "权限与模块" -> onOpenSetup()
+                                    else -> category = name
+                                }
+                            })
+                        }
+                    }
+                } else {
+                    SectionTitle("模拟与显示")
+                    SettingGroup {
+                        SettingRow("模拟设置", icon = Icons.Rounded.Tune,
+                            value = if (st.xposed) "Xposed" else "标准", onClick = { category = "模拟设置" })
+                        RowDivider()
+                        SettingRow("地图与外观", icon = Icons.Rounded.Palette,
+                            value = st.theme.label, onClick = { category = "地图与外观" })
+                        RowDivider()
+                        SettingRow("摇杆", icon = Icons.Rounded.Timer,
+                            value = if (st.joystickAutoLock) "${st.joystickLockSeconds} 秒锁定" else "手动", onClick = { category = "摇杆" })
+                    }
+                    SectionTitle("环境与数据")
+                    SettingGroup {
+                        SettingRow("采集与存储", icon = Icons.Rounded.Layers,
+                            value = "${s.environments.size} 条", onClick = { capture = true })
+                        RowDivider()
+                        SettingRow("备份与数据管理", icon = Icons.Rounded.Download, onClick = { category = "数据管理" })
+                    }
+                    SectionTitle("系统")
+                    SettingGroup {
+                        SettingRow("权限与模块", icon = Icons.Rounded.VerifiedUser,
+                            value = if (s.caps.hookActive) "模块运行中" else "检查", onClick = onOpenSetup)
+                        RowDivider()
+                        SettingRow("高级设置", icon = Icons.Rounded.Build, onClick = { category = "高级设置" })
+                        RowDivider()
+                        SettingRow("诊断日志", icon = Icons.Rounded.ContentCopy, onClick = { category = "诊断日志" })
+                    }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { category = null }) { Text("‹  设置") }
                     Text(title, style = MaterialTheme.typography.titleLarge)
@@ -256,6 +296,20 @@ fun SettingsScreen(
                         }
                     }
                     "摇杆" -> {
+                        SectionTitle("悬浮窗 · 下次开启时应用")
+                        SettingGroup {
+                            SettingRow("尺寸", "点击切换", Icons.Rounded.Timer, value = "${st.joystickSizeDp} dp", onClick = {
+                                set { it.copy(joystickSizeDp = when (it.joystickSizeDp) { 144 -> 172; 172 -> 196; 196 -> 216; else -> 144 }) }
+                            })
+                            RowDivider()
+                            SettingRow("不透明度", "点击切换", Icons.Rounded.Palette, value = "${st.joystickOpacity}%", onClick = {
+                                set { it.copy(joystickOpacity = if (it.joystickOpacity <= 40) 100 else it.joystickOpacity - 20) }
+                            })
+                            RowDivider()
+                            SettingRow("收起时贴边", "折叠到距离最近的屏幕边缘", Icons.Rounded.Timer, checked = st.joystickDock,
+                                onCheckedChange = { on -> set(null) { it.copy(joystickDock = on) } })
+                        }
+                        SectionTitle("操作")
                         SettingGroup {
                             SettingRow(
                                 title = "方向自动锁定",
@@ -328,28 +382,75 @@ fun SettingsScreen(
                         }
                     }
                     "数据管理" -> {
-                        SectionTitle("数据")
+                        val count by vm.engine.store.trashCount.collectAsState()
+                        var trash by remember { mutableStateOf<Backup.V3?>(null) }
+                        trash?.let { RestoreDialog(vm, it, true) { trash = null } }
+                        val bytes by produceState(0L, s.environments) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.engine.store.environmentsStorageBytes() }
+                        }
+                        val last = vm.engine.app.getSharedPreferences("backups", 0).getLong("verified", 0L)
+                        SectionTitle("存储概览")
                         SettingGroup {
-                            SettingRow("导出备份", "位置、路线、预设和环境记录（不含 Key）", icon = Icons.Rounded.Upload, onClick = onExport)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 14.dp)) {
+                                for ((label, countValue) in listOf("位置" to s.places.size, "路线" to s.routes.size,
+                                    "Wi-Fi" to s.wifiPresets.size, "基站" to s.cellPresets.size)) {
+                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(countValue.toString(), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+                                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("环境记录", style = MaterialTheme.typography.titleSmall)
+                                    Text("${s.environments.size} / 5000 · ${formatStorageSize(bytes)}", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { s.environments.size / 5000f },
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp).height(5.dp), drawStopIndicator = {})
+                            }
+                            RowDivider(icon = false)
+                            SettingRow("回收站", value = "$count 条", icon = Icons.Rounded.DeleteForever, onClick = {
+                                if (count == 0) vm.toast("回收站为空") else vm.run<Backup.V3>(onDone = { trash = it }) { store.transaction { Backup.trash(store) } }
+                            })
+                        }
+                        SectionTitle(if (last > 0) "备份 · ${app.geoshift.ui.components.formatTime(last)} 已校验" else "备份与恢复")
+                        SettingGroup {
+                            SettingRow("导出备份", "压缩记录与外观偏好，不含 Key", icon = Icons.Rounded.Upload, onClick = onExport)
                             RowDivider()
-                            SettingRow("导入备份", "同 ID 记录会被更新", icon = Icons.Rounded.Download, onClick = onImport)
+                            SettingRow("导入备份", "预览并选择恢复内容", icon = Icons.Rounded.Download, onClick = onImport)
+                            RowDivider()
+                            SettingRow("数据自检", "检查记录库与备份读写", icon = Icons.Rounded.VerifiedUser, onClick = {
+                                vm.run("数据库完整，备份读写校验通过") {
+                                    val snapshot = Backup.snapshot(store)
+                                    if (!store.database.checkIntegrity()) fail("数据库异常，请保留原始数据。")
+                                    val file = stageBackup(snapshot)
+                                    try {
+                                        val result = BackupStreams.read { file.inputStream() }
+                                        if (result != snapshot) fail("备份读回内容不一致，请保留原始数据。")
+                                    } finally { file.delete() }
+                                }
+                            })
                             RowDivider()
                             SettingRow("清除诊断日志", null, icon = Icons.Rounded.CleaningServices, onClick = { confirm = "logs" })
                         }
                         SectionTitle("危险操作")
                         SettingGroup {
-                            SettingRow("清除全部数据", "停止模拟并删除所有记录与预设", icon = Icons.Rounded.DeleteForever, onClick = { confirm = "all" })
+                            SettingRow("恢复默认设置", "保留记录、Key 和应用范围", Icons.Rounded.Tune, onClick = { confirm = "reset" })
+                            RowDivider()
+                            SettingRow("清除全部数据", "停止模拟并删除所有记录与预设", icon = Icons.Rounded.DeleteForever, tint = MaterialTheme.colorScheme.error, onClick = { confirm = "all" })
                         }
                     }
                     "诊断日志" -> {
                         SettingGroup {
                             SettingRow(
-                                "复制完整诊断报告",
-                                "包含设备信息、系统模块堆栈与近期日志",
+                                "复制脱敏诊断报告",
+                                "仅含版本与检查状态，省略坐标、日志和堆栈",
                                 icon = Icons.Rounded.ContentCopy,
                                 onClick = {
                                     clipboard.setText(AnnotatedString(vm.engine.buildDiagnosticReport()))
-                                    vm.toast("完整诊断报告已复制到剪贴板")
+                                    vm.toast("脱敏诊断报告已复制到剪贴板")
                                 },
                             )
                             RowDivider()
@@ -442,10 +543,16 @@ fun SettingsScreen(
             onDismiss = { choice = null }) { v -> set(null) { it.copy(theme = ThemeMode.valueOf(v)) } }
     }
     when (confirm) {
+        "reset" -> ConfirmDialog("恢复默认设置", "将停止采集和模拟并重置偏好，保留应用范围和已保存记录。", confirm = "重置", onDismiss = { confirm = null }) {
+            vm.run("已恢复默认设置") {
+                stopEverything()
+                updateSettings { Settings(privacyAccepted = it.privacyAccepted, packages = it.packages, onlySelected = it.onlySelected) }
+            }
+        }
         "logs" -> ConfirmDialog("清除诊断日志", "确定清空所有诊断日志吗？", confirm = "清除", onDismiss = { confirm = null }) {
             vm.run("日志已清除") { clearLogs() }
         }
-        "all" -> ConfirmDialog("清除全部数据", "将停止模拟，并删除所有收藏位置、路线、预设、环境记录和日志。此操作无法撤销。", confirm = "全部清除", danger = true,
+        "all" -> ConfirmDialog("清除全部数据", "将停止模拟，并删除所有收藏位置、路线、预设、环境记录、回收站和日志。此操作无法撤销。", confirm = "全部清除", danger = true,
             onDismiss = { confirm = null }) { vm.run("全部数据已清除") { clearAll() } }
     }
     text?.let { (title, body) ->

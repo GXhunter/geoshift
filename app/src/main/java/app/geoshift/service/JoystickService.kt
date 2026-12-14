@@ -140,7 +140,7 @@ class JoystickService : Service() {
     }
 
     private fun windowSizePx(isCollapsed: Boolean): Int {
-        val dp = if (isCollapsed) COLLAPSED_DP else EXPANDED_DP
+        val dp = if (isCollapsed) COLLAPSED_DP else engine.store.settings.value.joystickSizeDp.coerceIn(144, 216)
         return (dp * resources.displayMetrics.density).toInt()
     }
 
@@ -180,6 +180,7 @@ class JoystickService : Service() {
             y = (savedY ?: defaultY).coerceIn(0, maxY)
         }
         windowParams = p
+        p.alpha = engine.store.settings.value.joystickOpacity.coerceIn(40, 100) / 100f
         val view = Stick(this)
         stick = view
         wm.addView(view, p)
@@ -243,6 +244,7 @@ class JoystickService : Service() {
         // Keep the center anchored when toggling between expanded and collapsed ball
         p.x = (p.x + (oldSize - newSize) / 2).coerceIn(0, maxX)
         p.y = (p.y + (oldSize - newSize) / 2).coerceIn(0, maxY)
+        if (target && engine.store.settings.value.joystickDock) p.x = if (p.x < maxX / 2) 0 else maxX
         p.width = newSize
         p.height = newSize
         collapsed = target
@@ -908,7 +910,6 @@ class JoystickService : Service() {
         private const val STEP_MS = 100L
         private const val LONG_PRESS_DRAG_MS = 300L
         private const val EXIT_ROUTE_LONG_PRESS_MS = 550L
-        private const val EXPANDED_DP = 172
         private const val COLLAPSED_DP = 56
 
         private const val MODE_NONE = 0

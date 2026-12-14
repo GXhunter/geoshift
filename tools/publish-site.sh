@@ -20,6 +20,7 @@ touch "$tmp/.nojekyll"
 gh release view --json tagName,publishedAt,body,assets > "$tmp/.release.json"
 python3 -I - "$tmp/index.html" "$tmp/.release.json" <<'PY'
 import json, re, sys
+from datetime import datetime, timedelta, timezone
 page, rel_path = sys.argv[1], sys.argv[2]
 rel = json.load(open(rel_path))
 tag = rel["tagName"]
@@ -27,7 +28,10 @@ apk = next(a for a in rel["assets"] if re.fullmatch(r"Geoshift-[\d.]+\.apk", a["
 motion = next((a for a in rel["assets"] if re.fullmatch(r"GeoshiftMotion-[\d.]+\.apk", a["name"])), None)
 m = re.search(r"Geoshift APK SHA-256[^`]*`([0-9a-f]{64})`", rel.get("body") or "", re.I)
 sha = m.group(1) if m else (apk.get("digest") or "").removeprefix("sha256:")
-meta = f'{apk["size"] / 1048576:.1f} MB · {rel["publishedAt"][:10]}'
+# Match the UTC+8 date displayed by the browser.
+published = datetime.fromisoformat(rel["publishedAt"].replace("Z", "+00:00"))
+date = published.astimezone(timezone(timedelta(hours=8))).date()
+meta = f'{apk["size"] / 1048576:.1f} MB · {date}'
 s = open(page, encoding="utf-8").read()
 subs = [
     (r"/download/v[\d.]+/Geoshift-[\d.]+\.apk", f"/download/{tag}/{apk['name']}"),

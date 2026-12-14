@@ -77,7 +77,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
@@ -160,13 +160,16 @@ fun MapScreen(
     val undoStack = remember { mutableStateListOf<List<LatLon>>() }
     var editorSession by remember { mutableIntStateOf(0) }
 
+    val redoStack = remember { mutableStateListOf<List<LatLon>>() }
     fun pushUndo() {
+        redoStack.clear()
         undoStack.add(draft.toList())
         if (undoStack.size > 30) undoStack.removeAt(0)
     }
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var longPressed by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf<String?>(null) }
     var routeDialog by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
@@ -175,12 +178,15 @@ fun MapScreen(
     var keyHintGeneration by remember { mutableStateOf<Int?>(null) }
     val camera = remember { MapCamera(r.position) }
     var mapBearing by remember { mutableDoubleStateOf(0.0) }
+    var localMap by remember(s.settings.mapSource) { mutableStateOf(false) }
+    var retryStyle by remember { mutableIntStateOf(0) }
+    var creditHeight by remember { mutableIntStateOf(0) }
     var bottomCardHeight by remember { mutableIntStateOf(0) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     // Height of the top overlay (search bar + history / tip / results), so the right-hand tools start below it.
     var topOverlayHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
+    val windowInfo = LocalWindowInfo.current
     // With the user's AMap Android key the AMap layer is the official SDK map; MapLibre otherwise.
     val sdk = vm.engine.amapSdk
     val sdkKey by vm.engine.store.sdkKey.collectAsStateWithLifecycle()
@@ -293,14 +299,14 @@ fun MapScreen(
         showNodes = false
         tappedNodeAction = null
         draft.clear()
-        undoStack.clear()
+        undoStack.clear(); redoStack.clear()
     }
 
     /** Starts a clean route edit, dropping every transient map state left by the previous view. */
     fun beginRouteDraft(nodes: List<LatLon>, routeId: String?, routeName: String) {
         draft.clear()
         draft.addAll(nodes)
-        undoStack.clear()
+        undoStack.clear(); redoStack.clear()
         editingRouteId = routeId
         editingRouteName = routeName
         showNodes = false
@@ -349,15 +355,21 @@ fun MapScreen(
         beginRouteDraft(listOf(req.start, req.end), null, "")
         // Let the new route editor lay out, then fit the two points into the area it leaves visible.
         withFrameNanos { }
-        val widthDp = if (mapSize.width > 0) mapSize.width.toDouble() / density.density else configuration.screenWidthDp.toDouble()
-        val bottomPx = maxOf(bottomCardHeight.toDouble(), with(density) { 280.dp.toPx().toDouble() })
+        val widthDp = if (mapSize.width > 0) mapSize.width.toDouble() / density.density else windowInfo.containerSize.width.toDouble() / density.density
+        // The retry chip can appear after the camera settles. Reserve its height and the pin caption.
+        val inset = with(density) {
+            val credit = if (officialAmap) 0 else maxOf(creditHeight, 40.dp.roundToPx())
+            credit + 32.dp.roundToPx()
+        }
+        val bottomPx = maxOf(bottomCardHeight.toDouble(), with(density) { 280.dp.toPx().toDouble() }) + inset
         val minHeightPx = with(density) { 120.dp.toPx().toDouble() }
         val heightPx = if (mapSize.height > 0) {
             (mapSize.height.toDouble() - topOverlayHeight - bottomPx).coerceAtLeast(minHeightPx)
         } else {
-            with(density) { (configuration.screenHeightDp - 300).coerceAtLeast(160).dp.toPx().toDouble() }
+            (windowInfo.containerSize.height - with(density) { 300.dp.toPx().toDouble() }).coerceAtLeast(minHeightPx)
         }
-        val fit = MapFit.fit(req.start, req.end, widthDp, heightPx / density.density, paddingDp = 16.0)
+        val fit = MapFit.fit(req.start, req.end, (widthDp - 120.0).coerceAtLeast(120.0),
+            heightPx / density.density, paddingDp = 20.0, centerShiftDp = (bottomPx - topOverlayHeight) / (2 * density.density))
         onCenter(CenterRequest(fit.center, fit.zoom, bearing = 0.0))
         onRouteEndConsumed()
     }
@@ -504,6 +516,32 @@ fun MapScreen(
     }
 
     val shownVirtual = if (r.enabled || r.positionSet) r.position else null
+    var overlapping by remember { mutableStateOf<List<EnvironmentRecord>>(emptyList()) }
+    fun chooseMarker(id: String) {
+        if (editing) return
+        val point = s.environments.firstOrNull { it.id == id }?.position ?: return
+        val close = s.environments.filter {
+            kotlin.math.abs(it.position.lat - point.lat) < 0.0001 && Geo.distance(point, it.position) <= 8
+        }
+        if (close.size > 1) overlapping = close else selectEnv(id)
+    }
+    if (overlapping.isNotEmpty()) AlertDialog(
+        onDismissRequest = { overlapping = emptyList() },
+        title = { Text("附近有 ${overlapping.size} 个采集点") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                itemsIndexed(overlapping, key = { _, e -> e.id }) { _, e ->
+                    Column(Modifier.fillMaxWidth().clickable {
+                        selectEnv(e.id)
+                        overlapping = emptyList()
+                    }.padding(vertical = 10.dp)) {
+                        Text(if (e.id in batch.orEmpty()) "✓ ${e.name}" else e.name)
+                        Text(formatTime(e.createdAt, "yyyy-MM-dd HH:mm:ss"), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { overlapping = emptyList() }) { Text("关闭") } })
     val shownEnvs = if (s.settings.showEnvironmentMarkers) s.environments else emptyList()
 
     val marked = if (editing) emptySet() else batch ?: setOfNotNull(selectedEnv?.id)
@@ -538,8 +576,8 @@ fun MapScreen(
             logoBottomMargin = bottomCardHeight, visible = visible, lowPerformanceMode = lowPerformanceMode,
             onBearingChanged = { mapBearing = it },
             onTap = ::onMapTap,
-            onLongPress = { p -> if (!editing) select(p) },
-            onSelectEnvironment = { id -> if (!editing) selectEnv(id) },
+            onLongPress = { p -> if (!editing && batch == null) { select(p); longPressed = true } },
+            onSelectEnvironment = ::chooseMarker,
             onFailure = { message -> sdkFailed = true; vm.toast("$message，已改用高德瓦片地图") },
             onSlow = { vm.toast("高德官方地图加载较慢，请检查网络；仍是空白可在图层菜单换个图层，或到「设置 → 高德 Key」点「验证 Key」") },
         ) else VectorMap(
@@ -549,10 +587,11 @@ fun MapScreen(
             environments = shownEnvs, selectedEnvironmentIds = marked,
             online = s.settings.privacyAccepted, dark = isDark(s.settings.theme), source = s.settings.mapSource,
             camera = camera, center = centerRequest, visible = visible, lowPerformanceMode = lowPerformanceMode,
+            retryStyle = retryStyle, onOfflineStyle = { localMap = it },
             onBearingChanged = { mapBearing = it },
             onTap = ::onMapTap,
-            onLongPress = { p -> if (!editing) select(p) },
-            onSelectEnvironment = { id -> if (!editing) selectEnv(id) },
+            onLongPress = { p -> if (!editing && batch == null) { select(p); longPressed = true } },
+            onSelectEnvironment = ::chooseMarker,
         )
 
         // ---- Top: search bar (also adds waypoints while editing a route) ----
@@ -560,14 +599,14 @@ fun MapScreen(
             SearchBar(
                 query = query,
                 searching = searching,
-                placeholder = if (editing) "搜索地点添加途经点，或直接点地图" else "搜索地点、地址或坐标",
+                placeholder = if (editing) "搜索或点地图添加节点" else "搜索地点、地址或坐标",
                 routeMode = editing,
                 onFocus = { searchFocused = it },
                 onQuery = { query = it; searchGeneration++; searching = false; results = emptyList() },
                 onSearch = { doSearch(query) },
                 onClear = { query = ""; searchGeneration++; searching = false; results = emptyList() },
             )
-            AnimatedVisibility(searchFocused && query.isEmpty() && results.isEmpty() && searchHistory.isNotEmpty()) {
+            AnimatedVisibility(searchFocused && query.isEmpty() && results.isEmpty() && (searchHistory.isNotEmpty() || s.places.isNotEmpty())) {
                 Box(Modifier.padding(top = 8.dp).fillMaxWidth().glass(CircleShape)) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -584,6 +623,16 @@ fun MapScreen(
                             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            s.places.take(3).forEach { place ->
+                                SuggestionChip(onClick = {
+                                    if (editing) {
+                                        pushUndo()
+                                        draft.add(place.position)
+                                        focus.clearFocus()
+                                    } else select(place.position, place.address)
+                                    onCenter(CenterRequest(place.position, 16.0))
+                                }, label = { Text("★ ${place.name.take(14)}", maxLines = 1) })
+                            }
                             searchHistory.forEach { item ->
                                 SuggestionChip(
                                     onClick = {
@@ -597,7 +646,7 @@ fun MapScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = clearSearchHistory, modifier = Modifier.size(28.dp)) {
+                        if (searchHistory.isNotEmpty()) IconButton(onClick = clearSearchHistory, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Rounded.Close, "清除搜索历史", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
                         }
                     }
@@ -675,7 +724,7 @@ fun MapScreen(
         // or RouteEditorCard never clips/covers the zoom-out button. Hidden while search results are open.
         if (results.isEmpty()) {
             val toolsTop = if (batch != null) 48.dp else with(density) { topOverlayHeight.toDp() } + 4.dp
-            val toolsBottom = with(density) { bottomCardHeight.toDp() } + 4.dp
+            val toolsBottom = with(density) { (bottomCardHeight + if (officialAmap) 0 else creditHeight).toDp() } + 8.dp
 
             Column(
                 Modifier.align(Alignment.CenterStart)
@@ -733,9 +782,7 @@ fun MapScreen(
                 if (batch == null) ToolGroup {
                     MapTool(Icons.Rounded.Route, "路线编辑", active = editing) {
                         if (!editing) {
-                            draft.clear(); undoStack.clear(); editingRouteId = null; editingRouteName = ""; showNodes = false
-                            selected = null; selectedEnvId = null; query = ""; searchGeneration++; searching = false; results = emptyList(); focus.clearFocus()
-                            editing = true
+                            beginRouteDraft(emptyList(), null, "")
                         } else {
                             exitRouteEditor()
                         }
@@ -833,8 +880,8 @@ fun MapScreen(
                     profile = profile,
                     // "沿 OpenStreetMap 道路" / "沿高德道路": space only around Latin names.
                     roadStatus = when {
-                        profile == RoadProfile.FLY -> "点与点之间直线飞行，按飞行速度播放"
-                        profile == RoadProfile.STRAIGHT -> "纯手选：点哪走哪，点与点之间直线连接，不调用道路服务"
+                        profile == RoadProfile.FLY -> "直线飞行 · 使用飞行速度"
+                        profile == RoadProfile.STRAIGHT -> "手选节点，直线连接"
                         !profile.road -> null
                         draft.size < 2 -> "点选途经点，路线会沿${spaced(router.source)}道路连接"
                         roadBusy -> "正在沿道路规划…"
@@ -872,7 +919,18 @@ fun MapScreen(
                         }
                     },
                     onProfile = { p -> vm.run { store.updateSettings { it.copy(roadProfile = p) } } },
+                    canRedo = redoStack.isNotEmpty(),
+                    onRedo = {
+                        if (redoStack.isNotEmpty()) {
+                            undoStack.add(draft.toList())
+                            draft.clear()
+                            draft.addAll(redoStack.removeAt(redoStack.lastIndex))
+                            if (draft.isEmpty()) showNodes = false
+                        }
+                    },
                     onUndo = {
+                        redoStack.add(draft.toList())
+                        if (redoStack.size > 30) redoStack.removeAt(0)
                         if (undoStack.isNotEmpty()) {
                             val prev = undoStack.removeAt(undoStack.lastIndex)
                             draft.clear()
@@ -963,17 +1021,7 @@ fun MapScreen(
                         vm.run(if (r.enabled) "已移到这里" else "已设为模拟点，点开始即从这里模拟", onDone = { _: Unit -> selected = null }) { setLocation(sel) }
                     },
                     onStart = { vm.run("模拟定位已开启", onDone = { _: Unit -> selected = null }) { startPoint(sel) } },
-                    onRouteTo = {
-                        draft.clear()
-                        undoStack.clear()
-                        editingRouteId = null
-                        editingRouteName = ""
-                        showNodes = false
-                        draft.add(r.position)
-                        draft.add(sel)
-                        selected = null
-                        editing = true
-                    },
+                    onRouteTo = { beginRouteDraft(listOf(r.position, sel), null, "") },
                     onSave = { saveDialog = address },
                     onCopyCoord = { vm.toast("位置坐标已复制到剪贴板") },
                 )
@@ -1028,12 +1076,15 @@ fun MapScreen(
         }
 
         if (!officialAmap) Text(
-            s.settings.mapSource.attribution,
+            if (localMap) "底图未加载 · 点此重试" else s.settings.mapSource.attribution,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (localMap) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 12.dp, bottom = with(density) { bottomCardHeight.toDp() } + 4.dp)
-                .background(palette.glass.copy(alpha = 0.85f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp),
+                .padding(start = 12.dp, end = 12.dp, bottom = with(density) { bottomCardHeight.toDp() } + 4.dp)
+                .onSizeChanged { creditHeight = it.height }
+                .background(palette.glass.copy(alpha = 0.94f), MaterialTheme.shapes.extraSmall)
+                .then(if (localMap) Modifier.clickable { retryStyle++ } else Modifier)
+                .padding(horizontal = 7.dp, vertical = if (localMap) 8.dp else 1.dp),
         )
     }
 
@@ -1045,7 +1096,7 @@ fun MapScreen(
             title = { Text("删除 ${records.size} 个采集点？", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column {
-                    Text("手动 ${records.size - auto} 个 · 自动 $auto 个。删除后无法恢复。点击记录可返回地图核对位置。")
+                    Text("手动 ${records.size - auto} 个 · 自动 $auto 个。可在设置的回收站中恢复。点击记录可返回地图核对位置。")
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         itemsIndexed(records, key = { _, e -> e.id }) { _, e ->
                             Column(Modifier.fillMaxWidth().clickable(enabled = !deleting) {
@@ -1079,6 +1130,11 @@ fun MapScreen(
         )
     }
 
+    if (longPressed && selected != null) AlertDialog(
+        onDismissRequest = { longPressed = false }, title = { Text("已选中地图位置") },
+        text = { Text(address.ifBlank { "可直接收藏坐标，或在地图上查看详情。" }) },
+        confirmButton = { TextButton(onClick = { longPressed = false; saveDialog = address }) { Text("快捷收藏") } },
+        dismissButton = { TextButton(onClick = { longPressed = false }) { Text("查看详情") } })
     saveDialog?.let { suggestion ->
         val p = selected
         InputDialog(

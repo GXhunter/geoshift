@@ -30,4 +30,14 @@ class CaptureClustersTest {
         val records = points(40) + EnvironmentRecord("north", "North", LatLon(89.0, 121.47))
         assertEquals(listOf(40, 1), captureMarkers(records, emptySet(), 10).map { it.count })
     }
+
+    @Test fun highZoomBoundsCrossDatelineAndDenseMarkersStaySelectable() {
+        val west = LatLon(10.0, -179.999)
+        val east = LatLon(10.0, 179.999)
+        val corners = listOf(west, east).flatMap { listOf(it.copy(lat = 10.1), it.copy(lat = 9.9)) }
+        val all = points(5000).map { it.copy(position = west) }
+        assertEquals(all, inView(all + points(40), LatLon(10.0, 180.0), corners, 18))
+        val markers = captureMarkers(all, setOf("1"), 18)
+        assertEquals(listOf(4999, 1), markers.map { it.count })
+    }
 }

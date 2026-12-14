@@ -8,6 +8,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
@@ -27,7 +29,9 @@ internal fun SignalPlot(identity: Any, title: String, subtitle: String, lowPower
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentRead by rememberUpdatedState(read)
     var samples by remember(identity) { mutableStateOf(listOf(read(SystemClock.elapsedRealtime()))) }
-    LaunchedEffect(identity, lifecycle, lowPower) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(identity, lifecycle, lowPower, visible) {
+        if (!visible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             samples = emptyList()
             while (true) {
@@ -38,7 +42,9 @@ internal fun SignalPlot(identity: Any, title: String, subtitle: String, lowPower
     }
     val color = palette.green
     val grid = palette.separator
-    PortalCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+    PortalCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).onGloballyPositioned {
+        visible = !it.boundsInWindow().isEmpty
+    }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${samples.lastOrNull() ?: "—"} dBm", color = color, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
@@ -66,7 +72,7 @@ internal fun SignalPlot(identity: Any, title: String, subtitle: String, lowPower
                 drawCircle(color, 3.dp.toPx(), end)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("最近 30 秒 · 模拟信号", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("最近 ${samples.size} 次 · 每 ${if (lowPower) 5 else 1} 秒采样", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (samples.isNotEmpty()) Text("${samples.min()} 至 ${samples.max()} dBm", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

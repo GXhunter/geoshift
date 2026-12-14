@@ -129,7 +129,7 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp),
 )
 
-/** iOS text styles: Large Title 30, Title 28/22/20, Headline 17 semibold, Body 17, Subhead 15, Footnote 13, Caption 12. */
+/** Compact page titles, readable body text and tabular metrics. */
 private val AppType = Typography().let { t ->
     fun s(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, track: Double = 0.0) =
         TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = track.sp)
@@ -137,15 +137,15 @@ private val AppType = Typography().let { t ->
         displaySmall = s(30, 37, FontWeight.Bold, 0.4),
         headlineLarge = s(30, 37, FontWeight.Bold, 0.4),
         headlineMedium = s(28, 34, FontWeight.Bold, 0.36),
-        headlineSmall = s(30, 37, FontWeight.Bold, 0.37),
-        titleLarge = s(22, 28, FontWeight.Bold, 0.35),
-        titleMedium = s(17, 22, FontWeight.SemiBold, -0.41),
+        headlineSmall = s(25, 32, FontWeight.Bold, 0.0),
+        titleLarge = s(20, 26, FontWeight.SemiBold),
+        titleMedium = s(16, 22, FontWeight.SemiBold),
         titleSmall = s(15, 20, FontWeight.SemiBold, -0.24),
-        bodyLarge = s(17, 22, track = -0.41),
+        bodyLarge = s(16, 21),
         bodyMedium = s(15, 20, track = -0.24),
         bodySmall = s(13, 18, track = -0.08),
         labelLarge = s(15, 20, FontWeight.SemiBold, -0.24),
-        labelMedium = s(13, 18, FontWeight.Normal, -0.08),
+        labelMedium = s(13, 18, FontWeight.Medium, 0.06),
         labelSmall = s(12, 16, FontWeight.Medium, 0.07),
     )
 }

@@ -21,7 +21,7 @@ object MapFit {
     private const val MIN_ZOOM = 3.0
     private const val MAX_ZOOM = 18.0
 
-    fun fit(a: LatLon, b: LatLon, widthDp: Double, heightDp: Double, paddingDp: Double = 0.0): Result {
+    fun fit(a: LatLon, b: LatLon, widthDp: Double, heightDp: Double, paddingDp: Double = 0.0, centerShiftDp: Double = 0.0): Result {
         val center = Geo.interpolate(a, b, 0.5)
         val availableWidth = (widthDp - paddingDp * 2).coerceAtLeast(1.0)
         val availableHeight = (heightDp - paddingDp * 2).coerceAtLeast(1.0)
@@ -31,7 +31,13 @@ object MapFit {
         if (dx < 1e-12 && dy < 1e-12) return Result(center, MAX_ZOOM)
         val zoomX = if (dx < 1e-12) Double.POSITIVE_INFINITY else log2(availableWidth / (TILE_SIZE * dx))
         val zoomY = if (dy < 1e-12) Double.POSITIVE_INFINITY else log2(availableHeight / (TILE_SIZE * dy))
-        return Result(center, min(zoomX, zoomY).coerceIn(MIN_ZOOM, MAX_ZOOM))
+        val zoom = min(zoomX, zoomY).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        if (centerShiftDp == 0.0) return Result(center, zoom)
+        // Move the camera south to place the route above a taller bottom editor.
+        val projected = (mercatorY(a.lat) + mercatorY(b.lat)) / 2.0
+        val y = (projected + centerShiftDp / (TILE_SIZE * Math.pow(2.0, zoom))).coerceIn(0.0, 1.0)
+        val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(PI * (1.0 - 2.0 * y))))
+        return Result(LatLon(lat, center.lon), zoom)
     }
 
     /** Web-Mercator y in 0..1 (0 = north pole edge), clamped to the usual tile limits. */
