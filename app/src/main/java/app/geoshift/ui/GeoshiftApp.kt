@@ -99,9 +99,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.geoshift.ui.components.GeoshiftLogo
+import app.geoshift.core.Geo
+import app.geoshift.core.LatLon
 import app.geoshift.ui.history.HistoryScreen
 import app.geoshift.ui.map.CenterRequest
 import app.geoshift.ui.map.MapScreen
+import app.geoshift.ui.map.RouteEndRequest
 import app.geoshift.ui.mock.CellScreen
 import app.geoshift.ui.mock.MockScreen
 import app.geoshift.ui.mock.WifiScreen
@@ -204,6 +207,11 @@ private fun Root(
     var historyTab by rememberSaveable { mutableIntStateOf(0) }
     var center by remember { mutableStateOf<CenterRequest?>(null) }
     var editRouteRequest by remember { mutableStateOf<SavedRoute?>(null) }
+    var routeEndRequest by remember { mutableStateOf<RouteEndRequest?>(null) }
+    var routeEndToken by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(tab, page) {
+        onDispose { routeEndToken++ }
+    }
     var focusedEnvironmentId by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -270,6 +278,8 @@ private fun Root(
                             visible = tab == Tab.MAP,
                             editRouteRequest = editRouteRequest,
                             onEditRouteConsumed = { editRouteRequest = null },
+                            routeEndRequest = routeEndRequest,
+                            onRouteEndConsumed = { routeEndRequest = null },
                             focusedEnvironmentId = focusedEnvironmentId,
                             onFocusedEnvironmentConsumed = { focusedEnvironmentId = null },
                         )
@@ -287,6 +297,38 @@ private fun Root(
                                     Tab.HISTORY -> HistoryScreen(
                                         s, vm, padding, historyTab,
                                         onShowOnMap = { p -> center = CenterRequest(p, 16.0); tab = Tab.MAP },
+                                        onRouteEndOnMap = { p ->
+                                            fun openRoute(start: LatLon) {
+                                                editRouteRequest = null
+                                                focusedEnvironmentId = null
+                                                routeEndRequest = RouteEndRequest(start = start, end = p)
+                                                tab = Tab.MAP
+                                            }
+                                            val token = ++routeEndToken
+                                            val current = vm.engine.store.runtime.value
+                                            if (!current.positionSet) {
+                                                vm.toast("正在获取路线起点…")
+                                                vm.run<LatLon>(onDone = { real ->
+                                                    if (routeEndToken != token || tab != Tab.HISTORY || page != Page.MAIN) return@run
+                                                    if (Geo.distance(real, p) < 1.0) {
+                                                        vm.toast("起点和终点过近，请选择其他位置")
+                                                        return@run
+                                                    }
+                                                    // Check and apply atomically while this tab is still current.
+                                                    val start = vm.engine.store.updateRuntime { latest ->
+                                                        if (latest.positionSet || latest.enabled || latest.routeMode) latest
+                                                        else latest.copy(position = real, positionSet = true, error = "")
+                                                    }
+                                                    if (start.positionSet && !start.enabled && !start.routeMode && start.position == real) {
+                                                        openRoute(real)
+                                                    }
+                                                }) { deviceLocation() }
+                                            } else if (Geo.distance(current.position, p) < 1.0) {
+                                                vm.toast("起点和终点过近，请选择其他位置")
+                                            } else {
+                                                openRoute(current.position)
+                                            }
+                                        },
                                         onShowEnvironmentOnMap = { env ->
                                             focusedEnvironmentId = env.id
                                             center = CenterRequest(env.position, 16.5)

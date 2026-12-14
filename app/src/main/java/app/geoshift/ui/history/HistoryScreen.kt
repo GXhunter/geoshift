@@ -147,6 +147,7 @@ fun HistoryScreen(
     contentPadding: PaddingValues,
     initialTab: Int,
     onShowOnMap: (LatLon) -> Unit,
+    onRouteEndOnMap: (LatLon) -> Unit,
     onShowEnvironmentOnMap: (EnvironmentRecord) -> Unit = { onShowOnMap(it.position) },
     onEditRoute: (SavedRoute) -> Unit,
     onGoMock: () -> Unit,
@@ -605,6 +606,9 @@ fun HistoryScreen(
                         }
                         SheetAction(Icons.Rounded.Map, "设为模拟位置并在地图查看") {
                             close(); vm.run("已设为模拟位置", onDone = { _: Unit -> onShowOnMap(p) }) { setLocation(p) }
+                        }
+                        SheetAction(Icons.Rounded.Route, "设为路线模拟终点并在地图查看") {
+                            close(); onRouteEndOnMap(p)
                         }
                         SheetAction(Icons.Rounded.Edit, "重命名") { close(); rename = row }
                     }

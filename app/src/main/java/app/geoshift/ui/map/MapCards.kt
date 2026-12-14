@@ -2,9 +2,13 @@ package app.geoshift.ui.map
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +16,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +35,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
@@ -56,14 +63,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.geoshift.core.LatLon
 import app.geoshift.data.EnvironmentRecord
 import app.geoshift.data.RoadProfile
@@ -75,6 +90,7 @@ import app.geoshift.ui.components.formatTime
 import app.geoshift.ui.components.glass
 import app.geoshift.ui.theme.Danger
 import app.geoshift.ui.theme.Warning
+import kotlin.math.roundToInt
 
 @Composable
 internal fun BottomCard(animate: Boolean = true, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -471,15 +487,19 @@ internal fun RouteEditorCard(
     roadStatus: String?,
     roadFailed: Boolean,
     canUndo: Boolean,
+    startEnabled: Boolean,
+    starting: Boolean,
     animate: Boolean = true,
     onToggleNodes: () -> Unit,
     onFocusNode: (LatLon) -> Unit,
     onInsertAfterNode: (Int) -> Unit,
     onRemoveNode: (Int) -> Unit,
+    onMoveNode: (from: Int, to: Int) -> Unit,
     onProfile: (RoadProfile) -> Unit,
     onUndo: () -> Unit,
     onClear: () -> Unit,
     onSave: () -> Unit,
+    onStart: () -> Unit,
     onClose: () -> Unit,
 ) {
     val count = nodes.size
@@ -504,51 +524,162 @@ internal fun RouteEditorCard(
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "退出编辑") }
         }
         AnimatedVisibility(showNodes && nodes.isNotEmpty()) {
-            LazyColumn(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(max = 176.dp)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
-            ) {
-                itemsIndexed(nodes, key = { i, p -> "$i:${p.lat}:${p.lon}" }) { index, p ->
-                    val tag = when {
-                        index == 0 -> "起点"
-                        index == nodes.lastIndex && nodes.size > 1 -> "终点"
-                        else -> "#${index + 1}"
-                    }
-                    val tagColor = when {
-                        index == 0 -> MaterialTheme.colorScheme.tertiary
-                        index == nodes.lastIndex && nodes.size > 1 -> Danger
-                        else -> MaterialTheme.colorScheme.primary
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onFocusNode(p) }.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            tag,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tagColor,
-                            modifier = Modifier.width(36.dp),
+            val haptic = LocalHapticFeedback.current
+            val fallbackRowPx = with(LocalDensity.current) { 44.dp.toPx() }
+            var dragFrom by remember { mutableStateOf<Int?>(null) }
+            var dragTo by remember { mutableStateOf<Int?>(null) }
+            var dragOffset by remember { mutableFloatStateOf(0f) }
+            var rowHeightPx by remember { mutableFloatStateOf(0f) }
+            // Stable per-point keys: duplicate coordinates get an occurrence suffix.
+            val nodeKeys = remember(nodes) {
+                val seen = HashMap<LatLon, Int>()
+                nodes.map { p ->
+                    val n = (seen[p] ?: 0) + 1
+                    seen[p] = n
+                    "${p.lat}:${p.lon}#$n"
+                }
+            }
+            LaunchedEffect(nodes.size) {
+                if (dragFrom != null && dragFrom !in nodes.indices) {
+                    dragFrom = null
+                    dragTo = null
+                    dragOffset = 0f
+                }
+            }
+            Column {
+                Text(
+                    "长按点位拖动排序",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                )
+                LazyColumn(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(max = 176.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    itemsIndexed(nodes, key = { i, _ -> nodeKeys[i] }) { index, p ->
+                        val tag = when {
+                            index == 0 -> "起点"
+                            index == nodes.lastIndex && nodes.size > 1 -> "终点"
+                            else -> "#${index + 1}"
+                        }
+                        val tagColor = when {
+                            index == 0 -> MaterialTheme.colorScheme.tertiary
+                            index == nodes.lastIndex && nodes.size > 1 -> Danger
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        val dragging = dragFrom == index
+                        val step = rowHeightPx.takeIf { it > 0f } ?: fallbackRowPx
+                        val from = dragFrom
+                        val to = dragTo
+                        val shiftTarget = when {
+                            from == null || to == null || index == from -> 0f
+                            from < to && index in (from + 1)..to -> -step
+                            from > to && index in to until from -> step
+                            else -> 0f
+                        }
+                        val shift by animateFloatAsState(
+                            targetValue = shiftTarget,
+                            animationSpec = if (animate && from != null) spring(dampingRatio = 0.8f, stiffness = 500f) else snap(),
+                            label = "nodeShift",
                         )
-                        Text(
-                            formatCoord(p.lat, p.lon),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (index < nodes.lastIndex) {
-                            IconButton(onClick = { onInsertAfterNode(index) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.Add, "在 $tag 后插入中点", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        val rowOffset = if (dragging) dragOffset else shift
+                        Column(
+                            Modifier
+                                .zIndex(if (dragging) 1f else 0f)
+                                .offset { IntOffset(0, rowOffset.roundToInt()) }
+                                .onSizeChanged { if (rowHeightPx <= 0f) rowHeightPx = it.height.toFloat() },
+                        ) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .shadow(if (dragging) 6.dp else 0.dp, MaterialTheme.shapes.small)
+                                .background(
+                                    if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                                    MaterialTheme.shapes.small,
+                                )
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Drag only from the label/coordinate area so the + / x buttons keep their taps.
+                            Row(
+                                Modifier.weight(1f).height(32.dp)
+                                    .clickable(onClickLabel = "定位到该节点") { onFocusNode(p) }
+                                    .semantics {
+                                        val actions = buildList {
+                                            if (index > 0) add(CustomAccessibilityAction("上移") { onMoveNode(index, index - 1); true })
+                                            if (index < nodes.lastIndex) add(CustomAccessibilityAction("下移") { onMoveNode(index, index + 1); true })
+                                        }
+                                        if (actions.isNotEmpty()) customActions = actions
+                                    }
+                                    .pointerInput(index, nodes.size) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                dragFrom = index
+                                                dragTo = index
+                                                dragOffset = 0f
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val liveStep = rowHeightPx.takeIf { it > 0f } ?: fallbackRowPx
+                                                dragOffset = (dragOffset + dragAmount.y)
+                                                    .coerceIn(-liveStep * index, liveStep * (nodes.lastIndex - index))
+                                                val target = (index + (dragOffset / liveStep).roundToInt())
+                                                    .coerceIn(0, nodes.lastIndex)
+                                                if (target != dragTo) dragTo = target
+                                            },
+                                            onDragEnd = {
+                                                val start = dragFrom
+                                                val target = dragTo
+                                                dragFrom = null
+                                                dragTo = null
+                                                dragOffset = 0f
+                                                if (start != null && target != null && start != target) onMoveNode(start, target)
+                                            },
+                                            onDragCancel = {
+                                                dragFrom = null
+                                                dragTo = null
+                                                dragOffset = 0f
+                                            },
+                                        )
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    tag,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tagColor,
+                                    modifier = Modifier.width(36.dp),
+                                )
+                                Text(
+                                    formatCoord(p.lat, p.lon),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    Icons.Rounded.DragHandle,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            if (index < nodes.lastIndex) {
+                                IconButton(onClick = { onInsertAfterNode(index) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Rounded.Add, "在 $tag 后插入中点", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            IconButton(onClick = { onRemoveNode(index) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.Close, "删除节点 $tag", tint = Danger, modifier = Modifier.size(16.dp))
                             }
                         }
-                        IconButton(onClick = { onRemoveNode(index) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.Close, "删除节点 $tag", tint = Danger, modifier = Modifier.size(16.dp))
+                        if (index < nodes.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         }
                     }
-                    if (index < nodes.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
             }
         }
@@ -564,18 +695,28 @@ internal fun RouteEditorCard(
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.size(8.dp))
-        // Default 24 dp side padding leaves the save button too narrow on small phones ("保存路/线").
-        val compact = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onUndo, enabled = canUndo, contentPadding = compact) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("撤销", maxLines = 1, softWrap = false)
+        // Undo/clear are icon-only to leave enough width for the save/start pair on 360dp phones.
+        val compactPrimary = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, "撤销", Modifier.size(20.dp))
             }
-            OutlinedButton(onClick = onClear, enabled = count > 0, contentPadding = compact) {
-                Icon(Icons.Rounded.DeleteSweep, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("清空", maxLines = 1, softWrap = false)
+            IconButton(onClick = onClear, enabled = count > 0, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.DeleteSweep, "清空", Modifier.size(20.dp))
             }
-            Button(onClick = onSave, enabled = count >= 2, modifier = Modifier.weight(1f), contentPadding = compact) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                Text(if (editingName.isNotEmpty()) "保存修改" else "保存路线", maxLines = 1, softWrap = false)
+            Button(onClick = onSave, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compactPrimary) {
+                Text(
+                    if (editingName.isNotEmpty()) "保存修改" else "保存路线",
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Button(onClick = onStart, enabled = startEnabled, modifier = Modifier.weight(1f), contentPadding = compactPrimary) {
+                Text(if (starting) "启动中" else "开始", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }
