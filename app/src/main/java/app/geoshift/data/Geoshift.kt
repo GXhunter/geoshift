@@ -1003,7 +1003,7 @@ class Geoshift private constructor(context: Context) {
     }
 
     fun scanWifi(): List<ScanRow<ScannedWifi>> = scanner.wifi().map {
-        ScanRow(it.ssid.ifBlank { "未命名网络" }, "${it.bssid} · ${it.summary()}", it)
+        ScanRow(it.ssid.ifBlank { wifiPresetName("", "", it.bssid) }, "${it.bssid} · ${it.summary()}", it)
     }
 
     fun scanCells(): List<ScanRow<ScannedCell>> = scanner.cells().map { c ->

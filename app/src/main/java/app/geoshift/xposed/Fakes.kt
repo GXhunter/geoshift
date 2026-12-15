@@ -7,7 +7,8 @@ import android.os.Build
 import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
-import android.telephony.CellIdentityLte
+import android.os.Bundle
+import android.telephony.CellLocation
 import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
@@ -116,17 +117,32 @@ object Fakes {
         return out
     }
 
-    /** Identity of the serving simulated cell, or one with every field unavailable. */
-    fun cellIdentityOrEmpty(c: SimConfig): Any {
-        val candidates = listOfNotNull(
-            primaryCell(c),
-            c.cells.firstOrNull { it.cid >= 0 },
-            c.cells.firstOrNull(),
-        ).distinct()
-        for (spec in candidates) {
-            runCatching { Reflect.call(cell(spec), "getCellIdentity") }.getOrNull()?.let { return it }
+    /** Never substitute a neighbor or an empty LTE identity for a missing serving cell. */
+    fun cellIdentityOrEmpty(c: SimConfig): Any? {
+        val serving = primaryCell(c)?.takeIf { it.registered } ?: return null
+        return Reflect.call(cell(serving), "getCellIdentity")
+    }
+
+    /** The legacy CID can only come from an existing, registered LTE anchor on the same PLMN. */
+    internal fun locationCell(c: SimConfig): CellSpec? {
+        val serving = primaryCell(c)?.takeIf { it.registered } ?: return null
+        if (serving.type != CellType.NR || serving.mcc.isBlank() || serving.mnc.isBlank()) return serving
+        return c.cells.singleOrNull { it.registered && it.type == CellType.LTE &&
+            it.mcc == serving.mcc && it.mnc == serving.mnc && it.cid >= 0 && it.area >= 0 } ?: serving
+    }
+
+    /** Binder contracts differ across Android and vendor telephony services. */
+    @Suppress("DEPRECATION")
+    fun cellLocationResult(c: SimConfig, type: Class<*>): Any? {
+        val identity = locationCell(c)?.let { Reflect.call(cell(it), "getCellIdentity") }
+        if (type != Bundle::class.java && !CellLocation::class.java.isAssignableFrom(type))
+            return identity?.takeIf(type::isInstance)
+        // Let Android map TAC/CI and WCDMA PSC. An NR NCI cannot fit in a legacy CID.
+        val location = identity?.let { Reflect.call(it, "asCellLocation") }
+        if (type != Bundle::class.java) return location?.takeIf(type::isInstance)
+        return Bundle().also { bundle ->
+            if (location != null) Reflect.call(location, "fillInNotifierBundle", bundle)
         }
-        return Reflect.newInstance(CellIdentityLte::class.java)
     }
 
     fun cell(v: CellSpec, seed: Long = 0L, atMs: Long = SystemClock.elapsedRealtime()): Any {
@@ -443,11 +459,20 @@ object Fakes {
                 r.SSID = w.ssid
                 r.BSSID = w.bssid.lowercase(Locale.ROOT)
                 r.capabilities = w.radio?.capabilities ?: "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]"
-                // Android 13 getInformationElements() calls Arrays.asList on this nullable field.
-                // Keep an empty typed array through parceling instead of synthesizing beacon data.
-                runCatching {
-                    Reflect.field(r.javaClass, "informationElements")?.let { f ->
-                        f.set(r, java.lang.reflect.Array.newInstance(f.type.componentType!!, 0))
+                // Always install a typed array, including for scans without optional IEs.
+                Reflect.field(r.javaClass, "informationElements")?.let { field ->
+                    val element = field.type.componentType ?: return@let
+                    field.set(r, java.lang.reflect.Array.newInstance(element, 0))
+                    val ies = w.radio?.roamingElements().orEmpty()
+                    if (ies.isNotEmpty()) runCatching {
+                        val array = java.lang.reflect.Array.newInstance(element, ies.size)
+                        ies.forEachIndexed { index, (id, payload) ->
+                            val ie = Reflect.newInstance(element)
+                            Reflect.set(ie, "id", id)
+                            Reflect.set(ie, "bytes", payload)
+                            java.lang.reflect.Array.set(array, index, ie)
+                        }
+                        field.set(r, array)
                     }
                 }
                 w.radio?.let { radio ->

@@ -48,9 +48,15 @@ internal fun WifiRadio.modeLabel(): String? = when (standard) {
     else -> null
 }
 
+internal val manualWifiRssi = -100..-20
+
+internal fun wifiPresetName(name: String, ssid: String, bssid: String): String =
+    Validate.name(name.ifBlank { ssid.ifBlank { "隐藏网络 · ${bssid.takeLast(5)}" } })
+
 internal fun editedWifi(original: ScannedWifi?, ssid: String, bssid: String, frequency: Int, mode: String?, rssi: Int): ScannedWifi {
     Validate.wifi(ssid, bssid)
-    if (rssi !in -127..0) fail("信号强度应为 -127 至 0 dBm。")
+    if (rssi !in manualWifiRssi && (original?.rssi != rssi || rssi !in -127..-1))
+        fail("信号基准应为 -100 至 -20 dBm。")
     val radio = original?.radio
     val changed = original?.frequency != frequency || radio?.modeLabel() != mode
     val updated = if (!changed) radio else {
@@ -66,5 +72,5 @@ internal fun editedWifi(original: ScannedWifi?, ssid: String, bssid: String, fre
         // Old channel centers and widths are invalid after a band/standard change.
         WifiRadio(capabilities = radio?.capabilities, standard = standard, legacyMode = mode.takeIf { standard == 1 })
     }
-    return ScannedWifi(ssid, bssid.trim().lowercase(), rssi, frequency, updated)
+    return ScannedWifi(ssid.ifBlank { "" }, bssid.trim().lowercase(), rssi, frequency, updated)
 }

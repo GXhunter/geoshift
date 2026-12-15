@@ -120,7 +120,15 @@ data class WifiRadio(
     val standard: Int? = null,
     val responder80211mc: Boolean? = null,
     val legacyMode: String? = null,
-)
+    val neighborReport: Boolean = false,
+    val bssTransition: Boolean = false,
+) {
+    // Neighbor Report (RM Enabled Capabilities bit 1), BSS Transition (Extended Capabilities bit 19).
+    fun roamingElements(): List<Pair<Int, ByteArray>> = buildList {
+        if (neighborReport) add(70 to byteArrayOf(2, 0, 0, 0, 0))
+        if (bssTransition) add(127 to byteArrayOf(0, 0, 8))
+    }
+}
 
 @Serializable
 data class WifiSpec(
@@ -130,7 +138,7 @@ data class WifiSpec(
     val frequency: Int = 2437,
     val radio: WifiRadio? = null,
 ) {
-    val safeRssi get() = rssi.coerceIn(-127, 0)
+    val safeRssi get() = if (rssi >= 0) -48 else rssi.coerceAtLeast(-127)
     val safeFrequency get() = if (frequency in 2400..7125) frequency else 2437
 }
 

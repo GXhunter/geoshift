@@ -18,6 +18,8 @@ internal data class WifiPlan(
     val auth: Set<WifiAuth> = setOf(WifiAuth.WPA2),
     val wps: Boolean = false,
     val lowerExtension: Boolean = false,
+    val neighborReport: Boolean = false,
+    val bssTransition: Boolean = false,
 ) {
     val band get() = if (channel <= 13) WifiBand.LOW else WifiBand.HIGH
     val frequency get() = band.frequency(channel)
@@ -38,15 +40,26 @@ internal data class WifiPlan(
     }
     val start get() = center - width / 2
     val end get() = center + width / 2
+    val recommend20 get() = channel in 10..13
+    val allowsWpa3 get() = standard != 4
     val allowsWps get() = auth.isNotEmpty() && auth != setOf(WifiAuth.WPA3)
 
     fun tune(channel: Int = this.channel, standard: Int = this.standard, width: Int = this.width): WifiPlan {
         val next = copy(channel = channel, lowerExtension = channel == this.channel && lowerExtension)
         val tuned = next.copy(standard = standard.takeIf { it in next.band.standards } ?: 6)
-        return tuned.copy(width = tuned.widths.last { it <= width })
+        // Keep protected networks protected when leaving SAE-only mode.
+        val keys = if (!tuned.allowsWpa3 && WifiAuth.WPA3 in auth)
+            auth - WifiAuth.WPA3 + WifiAuth.WPA2 else auth
+        return tuned.copy(
+            width = tuned.widths.last { it <= width },
+            auth = keys,
+            neighborReport = tuned.standard == 6 && neighborReport,
+            bssTransition = tuned.standard == 6 && bssTransition,
+        )
     }
 
     fun toggle(key: WifiAuth): WifiPlan {
+        if (key == WifiAuth.WPA3 && !allowsWpa3) return this
         val keys = when {
             key in auth -> auth - key
             key == WifiAuth.WPA -> auth - WifiAuth.WPA3 + key
@@ -72,9 +85,11 @@ internal data class WifiPlan(
     fun radio(): WifiRadio {
         if (channel !in band.channels || standard !in band.standards || width !in widths)
             fail("请检查信道、频宽和 Wi-Fi 标准。")
-        if ((WifiAuth.WPA in auth && WifiAuth.WPA3 in auth) || (wps && !allowsWps))
+        if (standard != 6 && (neighborReport || bssTransition)) fail("请先选择 Wi-Fi 6。")
+        if (((WifiAuth.WPA in auth || !allowsWpa3) && WifiAuth.WPA3 in auth) || (wps && !allowsWps))
             fail("请检查加密方式和 WPS 设置。")
-        return WifiRadio(capabilities(), WIDTHS.indexOf(width), if (width == 20) 0 else center, standard = standard)
+        return WifiRadio(capabilities(), WIDTHS.indexOf(width), if (width == 20) 0 else center, standard = standard,
+            neighborReport = neighborReport, bssTransition = bssTransition)
     }
 
     companion object {
@@ -93,7 +108,8 @@ internal data class WifiPlan(
             }
             val plan = WifiPlan(channel, WIDTHS.getOrNull(radio.width ?: return null) ?: return null,
                 radio.standard ?: return null, keys, "[WPS]" in caps,
-                band == WifiBand.LOW && channel in 5..9 && radio.width == 1 && radio.center0 < ap.frequency)
+                band == WifiBand.LOW && channel in 5..9 && radio.width == 1 && radio.center0 < ap.frequency,
+                radio.neighborReport, radio.bssTransition)
             return plan.takeIf { runCatching { it.radio() }.getOrNull() == radio }
         }
     }

@@ -386,9 +386,17 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         }
         if (s.wifiPresets.isEmpty()) item { EmptyState(Icons.Rounded.Wifi, "没有Wi-Fi预设", "点击「扫描」添加或一键模拟附近全部网络，也可手动创建") }
         items(s.wifiPresets, key = { it.id }) { p ->
-            PresetItem(Icons.Rounded.Wifi, p.name, "${p.ssid} · ${p.bssid} · ${p.spec.frequency} MHz" +
-                (p.spec.radio?.modeLabel()?.let { " · 802.11$it" } ?: ""),
-                active = r.wifiEnabled && p.spec in wifiList,
+            val spec = p.spec
+            val subtitle = buildList {
+                if (p.ssid.isBlank()) {
+                    if (!p.name.startsWith("隐藏网络")) add("隐藏网络")
+                } else if (p.name != p.ssid) add(p.ssid)
+                add(p.bssid)
+                add("${spec.frequency} MHz")
+                spec.radio?.modeLabel()?.let { add("802.11$it") }
+            }.joinToString(" · ")
+            PresetItem(Icons.Rounded.Wifi, p.name, subtitle,
+                active = r.wifiEnabled && spec in wifiList,
                 onApply = { runWithWifiCheck(1) { vm.run("${p.name} 的Wi-Fi设置已应用") { applyWifiPreset(p.id) } } },
                 onEdit = { editing = p }, onDelete = { deleting = p })
         }
@@ -397,7 +405,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     if (groupOpen) GroupDialog(
         "组合多个热点", "连接热点", "附近热点", s.wifiPresets,
         remember(s.wifiPresets, wifiList) { wifiList.mapNotNull { w -> s.wifiPresets.find { it.spec == w }?.id } },
-        { "${it.ssid} · ${it.bssid} · ${it.spec.frequency} MHz" }, { groupOpen = false },
+        { "${it.ssid.ifBlank { "隐藏网络" }} · ${it.bssid} · ${it.spec.frequency} MHz" }, { groupOpen = false },
     ) { chosen ->
         val group = wifiGroup(chosen)
         groupOpen = false

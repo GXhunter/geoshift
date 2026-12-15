@@ -75,7 +75,7 @@ object Validate {
     }
 
     fun wifi(ssid: String, bssid: String) {
-        if (ssid.isBlank() || ssid.toByteArray().size > 32) fail("SSID 不能为空，且不能超过 32 字节。")
+        if (ssid.toByteArray().size > 32) fail("SSID 不能超过 32 字节。")
         if (!bssid.trim().matches(BSSID)) fail("BSSID 格式不正确，应为 xx:xx:xx:xx:xx:xx。")
     }
 
@@ -88,7 +88,7 @@ object Validate {
         return WifiSpec(
             ssid = cleanSsid,
             bssid = cleanBssid.lowercase(Locale.ROOT),
-            rssi = if (rssi in -127..0) rssi else -70,
+            rssi = when (rssi) { in -127..-1 -> rssi; 0 -> -48; else -> -70 },
             frequency = if (frequency in 2400..7125) frequency else 2437,
         )
     }

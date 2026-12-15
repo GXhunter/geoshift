@@ -250,6 +250,8 @@ data class ScannedWifi(
             7 -> add("802.11ad")
             8 -> add("Wi-Fi 7 (802.11be)")
         }
+        if (info.neighborReport) add("802.11k 邻居报告")
+        if (info.bssTransition) add("802.11v BSS 转换")
         if (info.responder80211mc == true) add("802.11mc 测距")
         info.capabilities?.takeIf { it.isNotBlank() }?.let { add(it.take(512)) }
     }.joinToString(" · ")
@@ -324,6 +326,24 @@ data class ScannedCell(
             timingAdvance = if (registered) t.validTa(timingAdvance) else null,
         )
         return spec.takeIf { Validate.cellSimOk(it) }
+    }
+}
+
+/** Only enrich one matching serving cell. The old API has no PLMN, RAT or SIM identity. */
+internal fun List<ScannedCell>.withLegacyLocation(lac: Int, cid: Int, psc: Int): List<ScannedCell> {
+    val index = indices.singleOrNull { i ->
+        val c = this[i]
+        if (!c.registered || c.type !in listOf("GSM", "WCDMA", "LTE")) return@singleOrNull false
+        if (lac < 0 || cid < 0 || (c.area != null && c.area != lac)) return@singleOrNull false
+        if (c.type == "WCDMA" && c.pci != null && psc >= 0 && c.pci != psc) return@singleOrNull false
+        c.cid == cid.toLong() || (c.cid == null && c.type == "WCDMA" && c.area == lac && c.pci == psc)
+    } ?: return this
+    val c = this[index]
+    val type = CellType.valueOf(c.type)
+    if (lac > Validate.maxArea(type) || cid.toLong() > Validate.maxCid(type)) return this
+    return toMutableList().apply {
+        this[index] = c.copy(area = lac, cid = cid.toLong(),
+            pci = c.pci ?: psc.takeIf { type == CellType.WCDMA && it in 0..511 })
     }
 }
 

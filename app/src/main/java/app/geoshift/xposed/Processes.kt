@@ -2,7 +2,6 @@ package app.geoshift.xposed
 
 import android.app.PendingIntent
 import android.os.Binder
-import android.os.Bundle
 import android.os.SystemClock
 import app.geoshift.core.SimConfig
 import java.lang.reflect.Method
@@ -121,7 +120,6 @@ class PhoneSide(private val hooks: Hooker, private val loader: ClassLoader) {
                     report(true, "read", if (fake.isEmpty()) "电话服务已隐藏真实基站：${m.name}" else "电话服务已替换为模拟基站（${fake.size} 个小区）：${m.name}")
                     return
                 }
-                type == Bundle::class.java -> call.result = Bundle()
                 type.name == "android.telephony.ServiceState" -> call.result = call.result?.let { Fakes.serviceState(it, c) } ?: return
                 type.name == "android.telephony.SignalStrength" -> call.result = call.result?.let { Fakes.signalStrength(it, c) } ?: return
                 type.name == "android.telephony.TelephonyDisplayInfo" -> call.result = call.result?.let { Fakes.displayInfo(it, c) } ?: return
@@ -130,7 +128,7 @@ class PhoneSide(private val hooks: Hooker, private val loader: ClassLoader) {
                     call.result = netType
                     return
                 }
-                m.name == "getCellLocation" -> call.result = Fakes.cellIdentityOrEmpty(c)
+                m.name == "getCellLocation" -> call.result = Fakes.cellLocationResult(c, type)
                 else -> return
             }
             report(true, "read", "电话服务已替换基站查询：${m.name}")

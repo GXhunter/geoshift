@@ -1,6 +1,8 @@
 package app.geoshift.ui.mock
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,7 +28,7 @@ internal fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit
     var name by remember { mutableStateOf(initial.name) }
     var ssid by remember { mutableStateOf(initial.ssid) }
     var bssid by remember { mutableStateOf(initial.bssid) }
-    var rssi by remember { mutableIntStateOf(scan?.rssi ?: -48) }
+    var rssi by remember { mutableIntStateOf(scan?.rssi?.takeIf { it in -127..-1 } ?: -48) }
     var error by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -36,7 +38,7 @@ internal fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(ssid, { ssid = it; error = null }, Modifier.fillMaxWidth(),
-                        label = { Text("SSID · 网络名称") }, placeholder = { Text("例如 2F") }, singleLine = true)
+                        label = { Text("SSID · 留空表示隐藏网络") }, placeholder = { Text("例如 2F") }, singleLine = true)
                     OutlinedTextField(bssid, {
                         val raw = it.trim().replace("-", ":")
                         bssid = if (raw.matches(Regex("[a-fA-F0-9]{12}"))) raw.chunked(2).joinToString(":") else raw
@@ -47,7 +49,9 @@ internal fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit
                         Text("信号基准", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                         Text("$rssi dBm", color = MaterialTheme.colorScheme.primary)
                     }
-                    Slider(rssi.toFloat(), { rssi = it.roundToInt() }, valueRange = -127f..0f)
+                    Slider(rssi.toFloat(), { rssi = it.roundToInt(); error = null },
+                        valueRange = manualWifiRssi.first.toFloat()..manualWifiRssi.last.toFloat())
+                    if (rssi !in manualWifiRssi) Hint("已保留原始读数，拖动后使用 -100 至 -20 dBm。")
                     Hint("回放时，信号强度会围绕基准值自动波动。")
                     HorizontalDivider()
                     if (scan != null && original == null) {
@@ -57,7 +61,7 @@ internal fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit
                     }
                     if (!keepScan) WifiSettings(plan) { plan = it }
                     OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(),
-                        label = { Text("预设名称（选填）") }, placeholder = { Text(ssid.ifBlank { "默认使用 SSID" }) }, singleLine = true)
+                        label = { Text("预设名称（选填）") }, placeholder = { Text(ssid.ifBlank { "隐藏网络 · MAC 尾号" }) }, singleLine = true)
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.End) {
@@ -69,9 +73,9 @@ internal fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit
                                 editedWifi(scan, ssid, bssid, scan.frequency, scan.radio?.modeLabel(), rssi)
                             } else {
                                 val radio = plan.radio()
-                                editedWifi(null, ssid, bssid, plan.frequency, radio.modeLabel(), rssi).copy(radio = radio)
+                                editedWifi(scan, ssid, bssid, plan.frequency, radio.modeLabel(), rssi).copy(radio = radio)
                             }
-                            onSave(Validate.name(name.ifBlank { ssid }), ap)
+                            onSave(wifiPresetName(name, ap.ssid, ap.bssid), ap)
                         } catch (e: UserError) { error = e.message }
                     }) { Text("保存") }
                 }
@@ -95,6 +99,10 @@ private fun WifiSettings(plan: WifiPlan, update: (WifiPlan) -> Unit) {
         val mode = when (it) { 4 -> "n"; 5 -> "ac"; else -> "ax" }
         "Wi-Fi $it (802.11$mode)"
     }) { update(plan.tune(standard = it)) }
+    if (plan.standard == 6) {
+        RoamingOption("802.11k · 邻居报告", plan.neighborReport) { update(plan.copy(neighborReport = it)) }
+        RoamingOption("802.11v · BSS 转换", plan.bssTransition) { update(plan.copy(bssTransition = it)) }
+    }
     Text("频宽 · MHz", style = MaterialTheme.typography.labelLarge)
     Segmented(plan.widths.map { it.toString() }, plan.widths.indexOf(plan.width)) {
         update(plan.tune(width = plan.widths[it]))
@@ -104,23 +112,35 @@ private fun WifiSettings(plan: WifiPlan, update: (WifiPlan) -> Unit) {
             Text("${plan.start}–${plan.end} MHz · ${plan.width} MHz", style = MaterialTheme.typography.titleSmall)
             Hint("主频 ${plan.frequency} MHz · 中心 ${plan.center} MHz")
             if (plan.width == 160) Hint("覆盖信道 36–64，包含 DFS 信道。")
+            if (plan.recommend20) Hint("信道 10–13 建议使用 20 MHz。需要 40 MHz 时，优先选择信道 1–9。")
             if (plan.channel == 165) Hint("信道 165 仅支持 20 MHz。")
         }
     }
     Text("加密方式 · 可多选", style = MaterialTheme.typography.titleSmall)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         WifiAuth.entries.forEach { key ->
-            FilterChip(key in plan.auth, { update(plan.toggle(key)) }, label = { Text(key.label) })
+            FilterChip(key in plan.auth, { update(plan.toggle(key)) }, label = { Text(key.label) },
+                enabled = key != WifiAuth.WPA3 || plan.allowsWpa3)
         }
     }
     Hint(when {
         plan.auth.isEmpty() -> "开放网络 · 无加密，WPS 已关闭"
+        !plan.allowsWpa3 -> "Wi-Fi 4 已禁用 WPA3，可选择 WPA 或 WPA2。"
         !plan.allowsWps -> "仅 WPA3 时不支持 WPS。"
         else -> "WPA 和 WPA3 不能同时选择，可分别与 WPA2 混用。"
     })
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("WPS", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
         IosSwitch(plan.wps, { update(plan.copy(wps = it)) }, enabled = plan.allowsWps)
+    }
+}
+
+@Composable
+private fun RoamingOption(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change)
+        .heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        IosSwitch(checked, null)
     }
 }
 

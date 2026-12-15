@@ -175,7 +175,10 @@ class CallbackHooks(private val hooks: Hooker, private val loader: ClassLoader, 
         proxy(cls, "onCellLocationChanged", "基站位置回调") { call ->
             val c = cellConfig(call.thisObject) ?: return@proxy
             if (call.args.isEmpty()) return@proxy
-            call.failClosed("基站位置回调", ::report) { call.args[0] = Fakes.cellIdentityOrEmpty(c); hit("基站") }
+            call.failClosed("基站位置回调", ::report) {
+                call.args[0] = Fakes.cellLocationResult(c, call.method.parameterTypes[0])
+                hit("基站")
+            }
         }
         proxy(cls, "onServiceStateChanged", "网络状态回调") { call ->
             val c = cellConfig(call.thisObject) ?: return@proxy
@@ -266,7 +269,7 @@ private class MiuiHooks(private val hooks: Hooker, private val loader: ClassLoad
             hooks.after(m) { call ->
                 val c = target(Sim.config.takeIf { it.cellsOn }, call.args) ?: return@after
                 call.result = fit(
-                    runCatching { Fakes.cellIdentityOrEmpty(c) }
+                    runCatching { Fakes.cellLocationResult(c, call.returnType) }
                         .onFailure { Diag.recordHookError("miui_blur", call.method, it) }
                         .getOrNull(),
                     call.returnType,

@@ -48,6 +48,57 @@ public final class RadioParcel {
             parcel.recycle();
         }
 
+        Object hidden = codec.getClass().getMethod("decode", String.class).invoke(codec,
+            CONFIG.replace("Lab", "").replace("\"standard\":6", "\"standard\":6,\"neighborReport\":true,\"bssTransition\":true"));
+        ScanResult hiddenAp = (ScanResult) ((List<?>) fakes.getMethod("scanResults", cfg).invoke(fake, hidden)).get(0);
+        Parcel wifiParcel = Parcel.obtain();
+        try {
+            hiddenAp.writeToParcel(wifiParcel, 0);
+            wifiParcel.setDataPosition(0);
+            ScanResult row = ScanResult.CREATOR.createFromParcel(wifiParcel);
+            List<ScanResult.InformationElement> ies = row.getInformationElements();
+            if (row.getWifiSsid() == null || row.getWifiSsid().getBytes().length != 0
+                    || ies.size() != 2 || ies.get(0).getId() != 70 || ies.get(0).getBytes().get(0) != 2
+                    || ies.get(1).getId() != 127 || ies.get(1).getBytes().get(2) != 8) {
+                throw new AssertionError("Hidden SSID or 802.11k/v lost: " + row);
+            }
+        } finally {
+            wifiParcel.recycle();
+        }
+
+        java.lang.reflect.Method location = fakes.getMethod("cellLocationResult", cfg, Class.class);
+        java.lang.reflect.Method decode = codec.getClass().getMethod("decode", String.class);
+        for (String rat : new String[]{"WCDMA", "GSM", "LTE", "NR"}) {
+            Object single = decode.invoke(codec, "{\"cells\":[{\"type\":\"" + rat
+                + "\",\"cid\":" + (rat.equals("NR") ? "5000000000" : "321")
+                + ",\"area\":75,\"pci\":82}]}");
+            List<?> list = (List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, single);
+            if (list.size() != 1 || !list.get(0).getClass().getSimpleName().equalsIgnoreCase("CellInfo" + rat))
+                throw new AssertionError("Extra or wrong RAT: " + list);
+            android.os.Bundle legacy = (android.os.Bundle) location.invoke(fake, single, android.os.Bundle.class);
+            android.telephony.gsm.GsmCellLocation gsm = (android.telephony.gsm.GsmCellLocation)
+                location.invoke(fake, single, android.telephony.CellLocation.class);
+            if (legacy.getInt("lac", -1) != 75 || legacy.getInt("cid", -2) != (rat.equals("NR") ? -1 : 321)
+                    || !legacy.containsKey("psc") || legacy.getInt("psc") != gsm.getPsc()
+                    || (rat.equals("WCDMA") && gsm.getPsc() != 82)) {
+                throw new AssertionError(rat + " legacy location: " + legacy + " " + gsm);
+            }
+            System.out.println(rat + " legacy LAC/CID/PSC " + gsm);
+        }
+        Object dual = decode.invoke(codec, "{\"cells\":["
+            + "{\"type\":\"NR\",\"mcc\":\"460\",\"mnc\":\"11\",\"cid\":5000000000,\"area\":83},"
+            + "{\"type\":\"LTE\",\"mcc\":\"460\",\"mnc\":\"11\",\"cid\":321,\"area\":75}]}");
+        android.os.Bundle anchor = (android.os.Bundle) location.invoke(fake, dual, android.os.Bundle.class);
+        if (anchor.getInt("cid", -1) != 321 || anchor.getInt("lac", -1) != 75
+                || ((List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, dual)).size() != 2)
+            throw new AssertionError("Wrong legacy anchor: " + anchor);
+        for (String empty : new String[]{"{}", "{\"cells\":[{\"type\":\"NR\",\"registered\":false}]}"}) {
+            Object noServing = decode.invoke(codec, empty);
+            if (location.invoke(fake, noServing, android.telephony.CellIdentity.class) != null
+                    || !((android.os.Bundle) location.invoke(fake, noServing, android.os.Bundle.class)).isEmpty())
+                throw new AssertionError("Unexpected fallback cell");
+        }
+
         List<?> cells = (List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, config);
         CellIdentityLte lte = ((CellInfoLte) cells.get(0)).getCellIdentity();
         CellIdentityNr nr = (CellIdentityNr) ((CellInfoNr) cells.get(1)).getCellIdentity();

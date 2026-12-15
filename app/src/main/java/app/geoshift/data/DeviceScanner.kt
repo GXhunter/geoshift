@@ -65,12 +65,19 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
             .sortedByDescending { it.level }
             .distinctBy { it.BSSID.orEmpty().lowercase(Locale.ROOT) }
             .map {
+                val ies = if (Build.VERSION.SDK_INT >= 30) runCatching { it.informationElements }.getOrNull() else null
                 ScannedWifi(it.SSID.orEmpty(), it.BSSID.orEmpty().lowercase(Locale.ROOT), it.level, it.frequency,
                     WifiRadio(
                         capabilities = it.capabilities?.take(512), width = it.channelWidth,
                         center0 = it.centerFreq0, center1 = it.centerFreq1,
                         standard = if (Build.VERSION.SDK_INT >= 30) it.wifiStandard else null,
                         responder80211mc = it.is80211mcResponder,
+                        neighborReport = Build.VERSION.SDK_INT >= 30 && ies.orEmpty().any { ie ->
+                            ie.id == 70 && ie.bytes.let { b -> b.remaining() >= 1 && b.get(b.position()).toInt() and 2 != 0 }
+                        },
+                        bssTransition = Build.VERSION.SDK_INT >= 30 && ies.orEmpty().any { ie ->
+                            ie.id == 127 && ie.bytes.let { b -> b.remaining() >= 3 && b.get(b.position() + 2).toInt() and 8 != 0 }
+                        },
                     ),
                 )
             }
@@ -126,7 +133,14 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         var unavailable = false
         for (m in managers) {
             try {
-                (refresh(m)?.takeIf { it.isNotEmpty() } ?: m.allCellInfo).orEmpty().mapNotNullTo(out, ::parse)
+                val rows = (refresh(m)?.takeIf { it.isNotEmpty() } ?: m.allCellInfo).orEmpty().mapNotNull(::parse)
+                // Never combine legacy location with a different SIM or an unrelated neighbor.
+                @Suppress("DEPRECATION")
+                val legacy = if (singleSubscription && rows.any { it.registered &&
+                    (it.area == null || (it.type == "WCDMA" && (it.pci == null || it.cid == null))) })
+                    runCatching { m.cellLocation as? android.telephony.gsm.GsmCellLocation }.getOrNull()
+                else null
+                out.addAll(if (legacy == null) rows else rows.withLegacyLocation(legacy.lac, legacy.cid, legacy.psc))
             } catch (_: SecurityException) {
                 denied = true
             } catch (_: IllegalStateException) {

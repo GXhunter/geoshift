@@ -64,4 +64,17 @@ class CellConflictTest {
         val gsmCfg = SimConfig(cells = listOf(CellSpec(CellType.GSM, "460", "00", 3L, 1, 0, 50, -85, registered = true)))
         assertEquals(16, Fakes.networkTypeFor(gsmCfg))
     }
+
+    @Test fun legacyLocationUsesOnlyAnExistingMatchingAnchor() {
+        val nr = CellSpec(CellType.NR, "460", "11", 5000000000L, 70, 5)
+        val lte = CellSpec(CellType.LTE, "460", "11", 321, 75, 82)
+        fun selected(vararg cells: CellSpec) = Fakes.locationCell(SimConfig(cells = cells.toList()))
+        assertEquals(lte, selected(nr, lte))
+        assertEquals(lte, selected(lte, nr))
+        assertEquals(nr, selected(nr))
+        assertEquals(nr, selected(nr, lte.copy(registered = false)))
+        assertEquals(nr, selected(nr, lte.copy(mnc = "01")))
+        assertNull(selected(lte.copy(registered = false)))
+        assertNull(selected())
+    }
 }
