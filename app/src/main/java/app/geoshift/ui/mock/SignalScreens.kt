@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
+import app.geoshift.core.CellQuality
 import app.geoshift.data.CellPreset
 import app.geoshift.data.ConsistencyWarning
 import app.geoshift.data.Geoshift
@@ -92,6 +93,7 @@ import app.geoshift.data.buildSimWifiScan
 import app.geoshift.data.cellCidLabel
 import app.geoshift.data.cellPciLabel
 import app.geoshift.data.formatCellMetrics
+import app.geoshift.data.cellMeasurements
 import app.geoshift.ui.AppState
 import app.geoshift.ui.AppViewModel
 import app.geoshift.ui.components.ConfirmDialog
@@ -555,6 +557,9 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+            val metrics = cellMeasurements(serving.type, serving.registered, serving.bandwidthKhz, serving.timingAdvance, serving.quality)
+            if (metrics.isNotEmpty()) Text(metrics.joinToString("  ·  "), Modifier.padding(horizontal = 20.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (r.cells.size > 1) {
             item {
@@ -672,7 +677,8 @@ private fun formatCellSummary(c: CellSpec): String = buildList {
 }.joinToString(" · ")
 
 private fun formatCellDetail(c: CellSpec): String =
-    formatCellMetrics(c.type.name, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm)
+    formatCellMetrics(c.type.name, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm,
+        registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)
 
 private val CELL_FIELDS = listOf(
     Triple("mcc", "移动国家代码 MCC", "中国为460"),
@@ -757,6 +763,9 @@ private fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit,
                     channel = values["channel"]!!.trim().let { if (it.isEmpty()) 0 else it.toIntOrNull() ?: -1 },
                     dbm = values["rssi"]!!.trim().let { if (it.isEmpty()) -85 else it.toIntOrNull() ?: 0 },
                     registered = initial.registered,
+                    quality = initial.quality.takeIf { type == initial.type },
+                    bandwidthKhz = initial.bandwidthKhz.takeIf { type == initial.type },
+                    timingAdvance = initial.timingAdvance.takeIf { type == initial.type && initial.registered },
                 ))
             }) { Text("保存") }
         },
@@ -771,14 +780,16 @@ private data class WifiDraft(val name: String = "", val ssid: String = "", val b
 private data class CellDraft(
     val name: String = "", val type: String = "LTE", val mcc: String = "460", val mnc: String = "00", val area: String = "",
     val cid: String = "", val pci: String = "0", val channel: String = "0", val dbm: String = "-85", val registered: Boolean = true,
+    val bandwidthKhz: Int? = null, val timingAdvance: Int? = null,
+    val quality: CellQuality? = null,
 ) {
     companion object {
         fun of(name: String, c: CellSpec) = CellDraft(name, c.type.name, c.mcc, c.mnc, c.area.toString(), c.cid.toString(),
-            c.pci.toString(), c.channel.toString(), c.dbm.toString(), c.registered)
+            c.pci.toString(), c.channel.toString(), c.dbm.toString(), c.registered, c.bandwidthKhz, c.timingAdvance, c.quality)
 
         fun scanned(name: String, c: ScannedCell) = CellDraft(name, c.type, c.mcc.ifEmpty { "460" }, c.replayMnc.ifEmpty { "00" },
             c.area?.toString().orEmpty(), c.cid?.toString().orEmpty(), (c.pci ?: 0).toString(), (c.channel ?: 0).toString(),
-            c.dbm.toString(), c.registered)
+            c.measuredDbm?.toString().orEmpty(), c.registered, c.bandwidthKhz, c.timingAdvance, c.quality)
     }
 }
 

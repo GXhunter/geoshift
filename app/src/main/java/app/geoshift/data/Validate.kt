@@ -75,7 +75,7 @@ object Validate {
     }
 
     fun wifi(ssid: String, bssid: String) {
-        if (ssid.isBlank() || ssid.trim().toByteArray().size > 32) fail("SSID 不能为空，且不能超过 32 字节。")
+        if (ssid.isBlank() || ssid.toByteArray().size > 32) fail("SSID 不能为空，且不能超过 32 字节。")
         if (!bssid.trim().matches(BSSID)) fail("BSSID 格式不正确，应为 xx:xx:xx:xx:xx:xx。")
     }
 

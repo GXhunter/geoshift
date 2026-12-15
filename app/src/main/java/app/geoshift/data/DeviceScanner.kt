@@ -28,6 +28,9 @@ import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import app.geoshift.core.WifiRadio
 import app.geoshift.core.CellType
+import app.geoshift.core.CellQuality
+import app.geoshift.core.validBandwidth
+import app.geoshift.core.validTa
 import app.geoshift.core.GnssProfile
 import java.io.Closeable
 import java.util.Locale
@@ -119,11 +122,19 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         val singleSubscription = managers.size == 1
         if (managers.isEmpty()) managers.add(tm)
         val out = ArrayList<ScannedCell>()
-        try {
-            for (m in managers) (refresh(m)?.takeIf { it.isNotEmpty() } ?: m.allCellInfo).orEmpty().mapNotNullTo(out, ::parse)
-        } catch (_: SecurityException) {
-            fail("读取基站需要精确位置权限。")
+        var denied = false
+        var unavailable = false
+        for (m in managers) {
+            try {
+                (refresh(m)?.takeIf { it.isNotEmpty() } ?: m.allCellInfo).orEmpty().mapNotNullTo(out, ::parse)
+            } catch (_: SecurityException) {
+                denied = true
+            } catch (_: IllegalStateException) {
+                unavailable = true
+            }
         }
+        if (out.isEmpty() && denied) fail("读取基站需要精确位置权限。")
+        if (out.isEmpty() && unavailable) fail("电话服务暂时不可用，请稍后重试。")
         val sub = SubscriptionManager.getDefaultDataSubscriptionId()
         val data = if (sub == SubscriptionManager.INVALID_SUBSCRIPTION_ID) null
             else runCatching { tm.createForSubscriptionId(sub) }.getOrNull()
@@ -133,23 +144,8 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
             roaming = runCatching { data?.isNetworkRoaming ?: true }.getOrDefault(true),
             singleSubscription = singleSubscription,
         )
-        return tagged.sortedWith(
-            compareByDescending<ScannedCell> { it.registered }
-                .thenByDescending { it.dataOperator }
-                .thenByDescending { it.cid != null }
-                .thenByDescending { it.dbm },
-        ).distinctBy { CellScanKey(it.type, it.mcc, it.mnc, it.cid, it.area, it.pci, it.channel) }
+        return consolidateCells(tagged)
     }
-
-    private data class CellScanKey(
-        val type: String,
-        val mcc: String,
-        val mnc: String,
-        val cid: Long?,
-        val area: Int?,
-        val pci: Int?,
-        val channel: Int?,
-    )
 
     /** Non-blocking snapshot of current real network generation and system Wi-Fi toggle for consistency checks. */
     @Suppress("DEPRECATION")
@@ -337,37 +333,65 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
     }
 
     private fun Int.orNull() = takeIf { it != Int.MAX_VALUE }
-    private fun Int.orDefaultDbm() = takeIf { it != Int.MAX_VALUE } ?: -85
+    private inline fun optionalReading(read: () -> Int): Int? =
+        try { read().orNull() } catch (_: RuntimeException) { null }
 
     /** MCC / MNC as text (API 28+), or the old integer form on Android 8. */
     @Suppress("DEPRECATION")
-    private inline fun code(text: () -> String?, old: () -> Int): String =
-        if (Build.VERSION.SDK_INT >= 28) text().orEmpty() else old().orNull()?.toString().orEmpty()
+    private inline fun code(width: Int, text: () -> String?, old: () -> Int): String =
+        if (Build.VERSION.SDK_INT >= 28) text().orEmpty() else legacyNetworkCode(old(), width)
 
     private fun parse(v: CellInfo): ScannedCell? = try {
         when (v) {
             is CellInfoLte -> v.cellIdentity.let { i ->
-                ScannedCell("LTE", code({ i.mccString }) { i.mcc }, code({ i.mncString }) { i.mnc }, i.ci.orNull()?.toLong(), i.tac.orNull(),
-                    i.pci.orNull(), i.earfcn.orNull(), v.cellSignalStrength.dbm.orDefaultDbm(), v.isRegistered)
+                val signal = v.cellSignalStrength
+                ScannedCell("LTE", code(3, { i.mccString }) { i.mcc }, code(2, { i.mncString }) { i.mnc }, i.ci.orNull()?.toLong(), i.tac.orNull(),
+                    i.pci.orNull(), i.earfcn.orNull(), signal.dbm, v.isRegistered,
+                    bandwidthKhz = if (Build.VERSION.SDK_INT >= 28) CellType.LTE.validBandwidth(optionalReading { i.bandwidth }) else null,
+                    timingAdvance = if (v.isRegistered) CellType.LTE.validTa(optionalReading { signal.timingAdvance }) else null,
+                    quality = CellQuality(
+                        rsrq = optionalReading { signal.rsrq },
+                        snrTenths = CellQuality.lteSnrTenths(optionalReading { signal.rssnr }, Build.VERSION.SDK_INT),
+                        rssi = if (Build.VERSION.SDK_INT >= 29) optionalReading { signal.rssi } else null,
+                        cqi = optionalReading { signal.cqi },
+                    ).validated(CellType.LTE))
             }
             is CellInfoGsm -> v.cellIdentity.let { i ->
-                ScannedCell("GSM", code({ i.mccString }) { i.mcc }, code({ i.mncString }) { i.mnc }, i.cid.orNull()?.toLong(), i.lac.orNull(),
-                    null, i.arfcn.orNull(), v.cellSignalStrength.dbm.orDefaultDbm(), v.isRegistered)
+                ScannedCell("GSM", code(3, { i.mccString }) { i.mcc }, code(2, { i.mncString }) { i.mnc }, i.cid.orNull()?.toLong(), i.lac.orNull(),
+                    null, i.arfcn.orNull(), v.cellSignalStrength.dbm, v.isRegistered,
+                    timingAdvance = if (v.isRegistered) CellType.GSM.validTa(optionalReading { v.cellSignalStrength.timingAdvance }) else null)
             }
             is CellInfoWcdma -> v.cellIdentity.let { i ->
-                ScannedCell("WCDMA", code({ i.mccString }) { i.mcc }, code({ i.mncString }) { i.mnc }, i.cid.orNull()?.toLong(), i.lac.orNull(),
-                    i.psc.orNull(), i.uarfcn.orNull(), v.cellSignalStrength.dbm.orDefaultDbm(), v.isRegistered)
+                ScannedCell("WCDMA", code(3, { i.mccString }) { i.mcc }, code(2, { i.mncString }) { i.mnc }, i.cid.orNull()?.toLong(), i.lac.orNull(),
+                    i.psc.orNull(), i.uarfcn.orNull(), v.cellSignalStrength.dbm, v.isRegistered)
             }
             is CellInfoCdma -> ScannedCell("CDMA", cid = v.cellIdentity.basestationId.orNull()?.toLong(),
                 area = v.cellIdentity.networkId.orNull(), pci = v.cellIdentity.systemId.orNull(),
-                dbm = v.cellSignalStrength.dbm.orDefaultDbm(), registered = v.isRegistered)
+                dbm = v.cellSignalStrength.dbm, registered = v.isRegistered)
             else -> if (Build.VERSION.SDK_INT >= 29 && v is CellInfoNr) (v.cellIdentity as CellIdentityNr).let { i ->
                 val nrSig = v.cellSignalStrength as CellSignalStrengthNr
                 ScannedCell("NR", i.mccString.orEmpty(), i.mncString.orEmpty(), i.nci.takeIf { it != Long.MAX_VALUE }, i.tac.orNull(),
-                    i.pci.orNull(), i.nrarfcn.orNull(), nrSig.ssRsrp.orNull() ?: nrSig.csiRsrp.orNull() ?: nrSig.dbm.orDefaultDbm(), v.isRegistered)
+                    i.pci.orNull(), i.nrarfcn.orNull(), optionalReading { nrSig.ssRsrp } ?: optionalReading { nrSig.csiRsrp } ?: nrSig.dbm, v.isRegistered,
+                    timingAdvance = if (Build.VERSION.SDK_INT >= 34 && v.isRegistered)
+                        CellType.NR.validTa(optionalReading { nrSig.timingAdvanceMicros }) else null,
+                    quality = CellQuality(
+                        rsrq = optionalReading { nrSig.ssRsrq },
+                        snrTenths = optionalReading { nrSig.ssSinr }?.takeIf { it in -23..40 }?.times(10),
+                    ).validated(CellType.NR))
             } else null
         }
     } catch (_: Exception) {
         null
     }
 }
+
+// Only user-facing permission/status messages belong in records that may later be exported.
+internal fun scanFailureNote(cellError: Throwable?, wifiError: Throwable?): String = buildList {
+    fun addFailure(name: String, error: Throwable?) {
+        if (error == null) return
+        val reason = (error as? UserError)?.message ?: "扫描失败，请稍后重试。"
+        add("$name 未采集，$reason")
+    }
+    addFailure("基站", cellError)
+    addFailure("Wi-Fi", wifiError)
+}.joinToString("\n")

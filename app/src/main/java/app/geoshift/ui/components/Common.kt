@@ -597,11 +597,17 @@ fun formatEnvironmentDetails(e: app.geoshift.data.EnvironmentRecord): String = b
     if (e.note.isNotEmpty()) appendLine(e.note)
     appendLine()
     appendLine("卫星特征")
-    appendLine("· ${e.gnss?.let { app.geoshift.data.formatGnssSummary(it) } ?: "未采集"}")
+    val gnss = e.gnss
+    append("· ${gnss?.let { app.geoshift.data.formatGnssSummary(it) } ?: "未采集"}")
+    if (gnss != null && gnss.visibleSatellites > 0 && gnss.maxCn0 > 0.0) {
+        append(" · 峰值 ${String.format(Locale.ROOT, "%.1f", gnss.maxCn0)} dB-Hz")
+    }
+    appendLine()
     appendLine()
     appendLine("基站 ${e.cells.size} 个")
     e.cells.forEach { c ->
-        val metrics = app.geoshift.data.formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm)
+        val metrics = app.geoshift.data.formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.measuredDbm,
+            registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)
         if (c.replayMnc != c.mnc) appendLine("  小区上报 460-${c.mnc} · 模拟 460-${c.replayMnc}")
         appendLine("· ${c.type} · $metrics${if (c.registered) " · 已注册" else " · 邻区"}")
     }

@@ -28,6 +28,7 @@ import app.geoshift.core.LatLon
 import app.geoshift.core.mockFlag
 import app.geoshift.data.Geoshift
 import app.geoshift.data.shouldAutoCapture
+import app.geoshift.data.scanFailureNote
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -239,19 +240,26 @@ class AutoCaptureService : Service() {
                 if (curR.enabled || curR.wifiEnabled || curR.cellEnabled || curS.gnss || !curR.autoCapture) {
                     return@post
                 }
-                val cells = runCatching { engine.scanner.cells() }.getOrDefault(emptyList())
+                val cells = runCatching { engine.scanner.cells() }
                 // Android can throttle active scans in the background. Use recent platform results if available.
                 val recentWifiSinceUs = (nowMs - 5_000L).coerceAtLeast(0L) * 1_000L
                 val wifi = runCatching { engine.scanner.wifi(recentWifiSinceUs) }
                 val gnss = synchronized(gnssLock) {
                     latestGnss?.takeIf { SystemClock.elapsedRealtime() - latestGnssAtMs <= 30_000L }
                 }
-                val saved = engine.saveAutoCapturedEnvironment(captureSession, pos, cells, wifi.getOrDefault(emptyList()), gnss)
+                val note = scanFailureNote(cells.exceptionOrNull(), wifi.exceptionOrNull())
+                val saved = engine.saveAutoCapturedEnvironment(captureSession, pos, cells.getOrDefault(emptyList()),
+                    wifi.getOrDefault(emptyList()), gnss, note)
                 if (!saved || session != captureSession) return@post
                 lastCaptureAtMs = SystemClock.elapsedRealtime()
                 lastCapturePos = pos
                 val count = engine.store.runtime.value.autoCaptureCount
-                val scanStatus = if (wifi.isFailure) " · Wi-Fi 未采集" else ""
+                val scanStatus = when {
+                    cells.isFailure && wifi.isFailure -> " · 基站与 Wi-Fi 未采集"
+                    cells.isFailure -> " · 基站未采集"
+                    wifi.isFailure -> " · Wi-Fi 未采集"
+                    else -> ""
+                }
                 updateNotification("已自动采集 $count 条 · 间隔 ${curS.autoCaptureIntervalSec}s / ≥${curS.autoCaptureDistanceMeters}m$scanStatus")
             } catch (e: Exception) {
                 engine.store.log("自动环境采集失败：${e.message}")

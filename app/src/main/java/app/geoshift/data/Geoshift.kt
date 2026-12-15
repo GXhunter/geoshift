@@ -963,7 +963,8 @@ class Geoshift private constructor(context: Context) {
     fun scanCells(): List<ScanRow<ScannedCell>> = scanner.cells().map { c ->
         val carrierText = if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) " · ${carrier(c.mcc, c.mnc)} (${c.mcc}-${c.mnc})" else ""
         val title = "${c.type}$carrierText${if (c.registered) " · 已注册" else " · 邻区"}"
-        val subtitle = formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm, includeCarrier = false)
+        val subtitle = formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.measuredDbm, includeCarrier = false,
+            registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)
         val replay = if (c.replayMnc != c.mnc) " · 模拟 ${carrier(c.mcc, c.replayMnc)} (460-${c.replayMnc})" else ""
         ScanRow(title, subtitle + replay, c)
     }
@@ -988,12 +989,13 @@ class Geoshift private constructor(context: Context) {
         val cleanFolder = folder.trim().let { if (it.isEmpty()) "" else Validate.folderName(it) }
         if (!autoNameFromLocation && name.isNotBlank()) Validate.name(name)
         val gnssProbe = runCatching { scanner.startGnssProbe() }.getOrNull()
-        val (here, cells, wifi, gnss) = try {
+        val (here, cells, wifi, gnss, scanNote) = try {
             val pos = deviceLocation()
-            val c = runCatching { scanner.cells() }.getOrDefault(emptyList())
-            val w = runCatching { scanner.wifi() }.getOrDefault(emptyList())
+            val c = runCatching { scanner.cells() }
+            val w = runCatching { scanner.wifi() }
             val g = runCatching { gnssProbe?.awaitResult() }.getOrNull()
-            CapturedSignals(pos, c, w, g)
+            CapturedSignals(pos, c.getOrDefault(emptyList()), w.getOrDefault(emptyList()), g,
+                scanFailureNote(c.exceptionOrNull(), w.exceptionOrNull()))
         } finally {
             runCatching { gnssProbe?.close() }
         }
@@ -1018,6 +1020,7 @@ class Geoshift private constructor(context: Context) {
             wifi = wifi,
             gnss = gnss,
             deviceDistance = 0.0,
+            note = scanNote,
             folder = cleanFolder,
             autoCaptured = false,
         )
@@ -1031,7 +1034,8 @@ class Geoshift private constructor(context: Context) {
         }
         val gnssNote = gnss?.let { " · 卫星 ${it.scene.label}（${it.visibleSatellites} 颗）" }
             ?: " · 未获取卫星数据，请检查 GPS 和精确位置权限并在开阔处重试"
-        return "环境已记录：$finalName · 基站 ${cells.size} 个 · Wi-Fi ${wifi.size} 个$gnssNote，可在「收藏 · 环境」查看" +
+        val partial = if (scanNote.isEmpty()) "" else "（部分扫描失败，详见记录）"
+        return "环境已记录$partial，$finalName · 基站 ${cells.size} 个 · Wi-Fi ${wifi.size} 个$gnssNote，可在「收藏 · 环境」查看" +
             if (nearby) "。附近 10 米内已有 5 分钟内的记录。" else ""
     }
 
@@ -1040,6 +1044,7 @@ class Geoshift private constructor(context: Context) {
         val cells: List<ScannedCell>,
         val wifi: List<ScannedWifi>,
         val gnss: GnssProfile?,
+        val scanNote: String,
     )
 
     fun renameEnvironment(id: String, name: String) =
@@ -1144,6 +1149,7 @@ class Geoshift private constructor(context: Context) {
         cells: List<ScannedCell>,
         wifi: List<ScannedWifi>,
         gnss: GnssProfile?,
+        scanNote: String = "",
     ): Boolean {
         Validate.coordinate(position)
         synchronized(autoCaptureLock) {
@@ -1162,6 +1168,7 @@ class Geoshift private constructor(context: Context) {
             wifi = wifi,
             gnss = gnss,
             deviceDistance = 0.0,
+            note = scanNote,
             folder = AUTO_CAPTURE_FOLDER,
             autoCaptured = true,
         )

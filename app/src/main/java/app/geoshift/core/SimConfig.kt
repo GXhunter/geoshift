@@ -193,7 +193,23 @@ data class CellSpec(
     val channel: Int = 0,
     val dbm: Int = -85,
     val registered: Boolean = true,
+    /** LTE downlink bandwidth in kHz. */
+    val bandwidthKhz: Int? = null,
+    /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
+    val timingAdvance: Int? = null,
+    val quality: CellQuality? = null,
 )
+
+internal fun CellType.validBandwidth(khz: Int?): Int? =
+    khz?.takeIf { this == CellType.LTE && it in 1..20000 }
+
+internal fun CellType.validTa(value: Int?): Int? = value?.takeIf {
+    when (this) {
+        CellType.LTE, CellType.NR -> it in 0..1282
+        CellType.GSM -> it in 0..219
+        else -> false
+    }
+}
 
 /** The UI and Android network state must resolve the same PLMN to the same name. */
 internal fun carrierName(mcc: String, mnc: String): String? = if (mcc != "460") null else when (mnc) {

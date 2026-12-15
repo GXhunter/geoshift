@@ -13,7 +13,7 @@ internal fun cellGroup(presets: List<CellPreset>, sdk: Int): List<CellSpec> {
         if (p.cell.type == CellType.NR && sdk < 29) fail("5G NR 基站模拟需要 Android 10 或更高版本。")
         p.cell.copy(registered = i == 0)
     }
-    if (cells.distinctBy { it.copy(registered = false, dbm = -85) }.size != cells.size)
+    if (cells.distinctBy { it.copy(registered = false, dbm = -85, bandwidthKhz = null, timingAdvance = null, quality = null) }.size != cells.size)
         fail("同一小区不能重复选择，请检查小区参数。")
     return cells
 }

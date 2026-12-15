@@ -2,6 +2,9 @@ package app.geoshift.data
 
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
+import app.geoshift.core.CellQuality
+import app.geoshift.core.validBandwidth
+import app.geoshift.core.validTa
 import app.geoshift.core.Geo
 import app.geoshift.core.GnssProfile
 import app.geoshift.core.LatLon
@@ -234,6 +237,8 @@ data class ScannedWifi(
         val info = radio ?: return@buildList
         info.width?.let { listOf("20", "40", "80", "160", "80+80", "320").getOrNull(it) }
             ?.let { add("带宽 $it MHz") }
+        val centers = listOf(info.center0, info.center1).filter { it in 2400..7125 }.distinct()
+        if (centers.isNotEmpty()) add("中心频率 ${centers.joinToString(" / ")} MHz")
         when (info.standard) {
             1 -> add("802.11${info.legacyMode ?: "a/b/g"}")
             4 -> add("Wi-Fi 4 (802.11n)")
@@ -262,7 +267,15 @@ data class ScannedCell(
     val dataOperator: Boolean = false,
     // Captured separately so the original cell PLMN survives export and SIM changes.
     val replayPlmn: String = "",
+    /** LTE downlink bandwidth in kHz. */
+    val bandwidthKhz: Int? = null,
+    /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
+    val timingAdvance: Int? = null,
+    val quality: CellQuality? = null,
 ) {
+    val measuredDbm: Int?
+        get() = dbm.takeIf { it in -160..-20 }
+
     val replayMnc: String
         get() = when {
             !registered || mcc != "460" || (type != "LTE" && type != "NR") -> mnc
@@ -303,19 +316,52 @@ data class ScannedCell(
             channel = safeChannel,
             dbm = safeDbm,
             registered = registered,
+            quality = quality?.validated(t),
+            bandwidthKhz = t.validBandwidth(bandwidthKhz),
+            timingAdvance = if (registered) t.validTa(timingAdvance) else null,
         )
         return spec.takeIf { Validate.cellSimOk(it) }
     }
 }
 
-private data class CellIdentityKey(
-    val type: CellType,
+/** Android 8 exposes numeric PLMN components without leading zeroes. */
+internal fun legacyNetworkCode(value: Int, width: Int): String =
+    if (value in 0..999) value.toString().padStart(width, '0') else ""
+
+/** Fill missing readings only for the same identified cell and registration role. */
+internal fun consolidateCells(tagged: List<ScannedCell>): List<ScannedCell> {
+    val ordered = tagged.sortedWith(
+        compareByDescending<ScannedCell> { it.registered }
+            .thenByDescending { it.dataOperator }
+            .thenByDescending { it.cid != null }
+            .thenByDescending { it.measuredDbm },
+    )
+    val cells = linkedMapOf<CellScanKey, ScannedCell>()
+    for (c in ordered) {
+        val key = CellScanKey(c.type, c.mcc, c.mnc, c.cid, c.area, c.pci, c.channel)
+        val first = cells[key]
+        if (first == null) {
+            cells[key] = c
+        } else if (c.cid != null && c.cid >= 0 && c.mcc.isNotEmpty() && c.mnc.isNotEmpty() &&
+            first.registered == c.registered && first.dataOperator == c.dataOperator && first.replayPlmn == c.replayPlmn) {
+            cells[key] = first.copy(
+                quality = first.quality?.withMissingFrom(c.quality) ?: c.quality,
+                bandwidthKhz = first.bandwidthKhz ?: c.bandwidthKhz,
+                timingAdvance = first.timingAdvance ?: c.timingAdvance.takeIf { c.registered },
+            )
+        }
+    }
+    return cells.values.toList()
+}
+
+private data class CellScanKey(
+    val type: String,
     val mcc: String,
     val mnc: String,
-    val cid: Long,
-    val area: Int,
-    val pci: Int,
-    val channel: Int,
+    val cid: Long?,
+    val area: Int?,
+    val pci: Int?,
+    val channel: Int?,
 )
 
 /**
@@ -325,15 +371,16 @@ private data class CellIdentityKey(
  */
 internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSpec> {
     val preferred = scanned.firstOrNull { it.registered && it.dataOperator && it.mcc.isNotBlank() && it.mnc.isNotBlank() }
-    val ordered = scanned.mapNotNull { it.toSpec() }
-        .filter { it.type != CellType.NR || sdkInt >= 29 }
+    val ordered = consolidateCells(scanned).mapNotNull { c -> c.toSpec()?.let { it to c.measuredDbm } }
+        .filter { it.first.type != CellType.NR || sdkInt >= 29 }
         .sortedWith(
-            compareByDescending<CellSpec> { it.registered }
-                .thenByDescending { it.mcc == preferred?.mcc && it.mnc == preferred.replayMnc }
-                .thenByDescending { it.cid >= 0 }
-                .thenByDescending { it.dbm },
+            compareByDescending<Pair<CellSpec, Int?>> { it.first.registered }
+                .thenByDescending { it.first.mcc == preferred?.mcc && it.first.mnc == preferred.replayMnc }
+                .thenByDescending { it.first.cid >= 0 }
+                .thenByDescending { it.second },
         )
-        .distinctBy { CellIdentityKey(it.type, it.mcc, it.mnc, it.cid, it.area, it.pci, it.channel) }
+        .map { it.first }
+        .distinctBy { CellScanKey(it.type.name, it.mcc, it.mnc, it.cid, it.area, it.pci, it.channel) }
         .take(Validate.MAX_CELLS)
     if (ordered.isEmpty()) return ordered
     val primary = ordered.firstOrNull { it.registered } ?: return ordered
@@ -350,7 +397,7 @@ internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSp
                 nsaCompanionUsed = true
                 spec
             }
-            else -> spec.copy(registered = false)
+            else -> spec.copy(registered = false, timingAdvance = null)
         }
     }
 }
@@ -576,8 +623,12 @@ internal fun formatCellMetrics(
     cid: Long?,
     pci: Int?,
     channel: Int?,
-    dbm: Int,
+    dbm: Int?,
     includeCarrier: Boolean = true,
+    registered: Boolean = false,
+    bandwidthKhz: Int? = null,
+    timingAdvance: Int? = null,
+    quality: CellQuality? = null,
 ): String {
     val upper = type.uppercase(Locale.ROOT)
     return buildList {
@@ -586,8 +637,37 @@ internal fun formatCellMetrics(
         cid?.takeIf { it >= 0 }?.let { add("${cellCidLabel(upper)} $it") }
         if (upper != "GSM") pci?.takeIf { it >= 0 }?.let { add("${cellPciLabel(upper)} $it") }
         channel?.takeIf { it >= 0 }?.let { add("CH $it") }
-        add("$dbm dBm")
+        add(if (dbm == null) "信号强度未采集" else "$dbm dBm")
+        val radio = CellType.entries.firstOrNull { it.name == upper }
+        if (radio != null) addAll(cellMeasurements(radio, registered, bandwidthKhz, timingAdvance, quality))
     }.joinToString(" · ")
+}
+
+internal fun cellMeasurements(
+    type: CellType, registered: Boolean, bandwidthKhz: Int?, timingAdvance: Int?, quality: CellQuality? = null,
+) = buildList {
+    if (type == CellType.LTE) {
+        val bw = type.validBandwidth(bandwidthKhz)
+        if (bw != null) add("BW ${java.math.BigDecimal.valueOf(bw.toLong(), 3).stripTrailingZeros().toPlainString()} MHz")
+        else if (registered) add("BW 未采集")
+    }
+    if (registered && (type == CellType.LTE || type == CellType.GSM || type == CellType.NR)) {
+        val ta = type.validTa(timingAdvance)
+        add(when {
+            ta == null -> "TA 未采集"
+            type == CellType.NR -> "TA $ta μs"
+            else -> "TA $ta"
+        })
+    }
+    quality?.validated(type)?.let { q ->
+        q.rsrq?.let { add(if (type == CellType.NR) "SS-RSRQ $it dB" else "RSRQ $it dB") }
+        q.snrTenths?.let {
+            val value = java.math.BigDecimal.valueOf(it.toLong(), 1).stripTrailingZeros().toPlainString()
+            add(if (type == CellType.NR) "SS-SINR $value dB" else "RSSNR $value dB")
+        }
+        q.rssi?.let { add("RSSI $it dBm") }
+        q.cqi?.let { add("CQI $it") }
+    }
 }
 
 /** A real radio scan saved at a place, to replay later (location + cells + Wi-Fi + GNSS profile). */
