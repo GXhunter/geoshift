@@ -135,6 +135,13 @@ class MainActivity : ComponentActivity() {
         when (target) {
             SystemTarget.LOCATION_PERMISSION -> ask(
                 Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_PHONE_STATE)
+            SystemTarget.BACKGROUND_LOCATION -> when {
+                Build.VERSION.SDK_INT < 29 -> return
+                checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED ->
+                    ask(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+                Build.VERSION.SDK_INT == 29 -> ask(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                else -> open(SystemTarget.APP_DETAILS)
+            }
             SystemTarget.NOTIFICATION_PERMISSION ->
                 if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS)
             SystemTarget.WIFI_PERMISSION ->

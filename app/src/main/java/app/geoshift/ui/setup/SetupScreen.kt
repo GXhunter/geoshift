@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -36,6 +37,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +57,7 @@ import app.geoshift.ui.theme.Success
 import app.geoshift.data.Backend
 
 /** Permission / settings targets the activity knows how to open. */
-enum class SystemTarget { LOCATION_PERMISSION, NOTIFICATION_PERMISSION, WIFI_PERMISSION, OVERLAY, MOCK_APP, LOCATION_SWITCH, LSPOSED, APP_DETAILS }
+enum class SystemTarget { LOCATION_PERMISSION, BACKGROUND_LOCATION, NOTIFICATION_PERMISSION, WIFI_PERMISSION, OVERLAY, MOCK_APP, LOCATION_SWITCH, LSPOSED, APP_DETAILS }
 
 @Composable
 fun SetupScreen(s: AppState, vm: AppViewModel, onOpen: (SystemTarget) -> Unit, onBack: (() -> Unit)?, onDone: () -> Unit) {
@@ -103,9 +109,12 @@ fun SetupScreen(s: AppState, vm: AppViewModel, onOpen: (SystemTarget) -> Unit, o
         }
         Spacer(Modifier.size(20.dp))
 
-        Step(1, "应用权限", "定位与通知是必需的，其余按需授予")
+        Step(1, "应用权限", "精确位置与通知必需，后台定位可选")
         PortalCard(Modifier.padding(horizontal = 16.dp)) {
             Permission(Icons.Rounded.LocationOn, "精确位置", "模拟与扫描必需", s.caps.preciseLocation) { onOpen(SystemTarget.LOCATION_PERMISSION) }
+            if (Build.VERSION.SDK_INT >= 29) {
+                BackgroundLocationPermission(s.caps.preciseLocation, s.caps.backgroundLocation, onOpen)
+            }
             Permission(Icons.Rounded.LocationOn, "系统定位开关", "需要保持开启", s.caps.locationEnabled, action = "去设置") { onOpen(SystemTarget.LOCATION_SWITCH) }
             if (Build.VERSION.SDK_INT >= 33) {
                 Permission(Icons.Rounded.Notifications, "通知", "显示模拟运行状态，可随时停止", s.caps.notifications) { onOpen(SystemTarget.NOTIFICATION_PERMISSION) }
@@ -174,6 +183,39 @@ private fun Step(n: Int, title: String, subtitle: String) {
 }
 
 /** granted=null means the status cannot be read (optional permission). */
+@Composable
+private fun BackgroundLocationPermission(precise: Boolean, granted: Boolean, onOpen: (SystemTarget) -> Unit) {
+    var explain by rememberSaveable { mutableStateOf(false) }
+    val settings = Build.VERSION.SDK_INT >= 30
+    val option = if (Build.VERSION.SDK_INT >= 30) {
+        LocalContext.current.packageManager.backgroundPermissionOptionLabel.toString().ifBlank { "始终允许" }
+    } else "始终允许"
+    val detail = when {
+        granted -> "已允许在后台访问位置"
+        !precise -> "请先授予精确位置，再单独开启"
+        else -> "后台采集环境时按需开启"
+    }
+    Permission(Icons.Rounded.LocationOn, "后台定位（可选）", detail, granted,
+        action = if (!precise) "先授权" else if (settings) "去设置" else "授予") {
+        if (precise) explain = true else onOpen(SystemTarget.BACKGROUND_LOCATION)
+    }
+    if (explain && precise && !granted) {
+        val guide = if (settings) "打开「权限 → 位置」，选择「$option」。" else "在系统授权框中选择「$option」。"
+        AlertDialog(
+            onDismissRequest = { explain = false },
+            title = { Text("允许后台定位？") },
+            text = { Text("开启后，Geoshift 可在后台访问位置，用于你主动开启的环境自动采集。仅使用前台定位时可以跳过。\n\n$guide") },
+            confirmButton = {
+                TextButton(onClick = {
+                    explain = false
+                    onOpen(SystemTarget.BACKGROUND_LOCATION)
+                }) { Text(if (settings) "去设置" else "继续") }
+            },
+            dismissButton = { TextButton(onClick = { explain = false }) { Text("暂不开启") } },
+        )
+    }
+}
+
 @Composable
 private fun Permission(icon: ImageVector, title: String, detail: String, granted: Boolean?, action: String = "授予", onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

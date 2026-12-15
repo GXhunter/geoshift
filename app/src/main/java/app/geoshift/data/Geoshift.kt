@@ -376,6 +376,7 @@ class Geoshift private constructor(context: Context) {
         }.getOrDefault(false)
         val caps = Capabilities(
             preciseLocation = granted(Manifest.permission.ACCESS_FINE_LOCATION),
+            backgroundLocation = Build.VERSION.SDK_INT >= 29 && granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
             locationEnabled = locationOn,
             notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS),
             overlay = canDrawOverlays(c),

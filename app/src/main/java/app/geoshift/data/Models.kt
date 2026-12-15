@@ -750,6 +750,7 @@ data class Report(
 /** What the device and framework allow right now. */
 data class Capabilities(
     val preciseLocation: Boolean = false,
+    val backgroundLocation: Boolean = false,
     val locationEnabled: Boolean = false,
     val notifications: Boolean = false,
     val overlay: Boolean = false,
