@@ -109,7 +109,7 @@ class PhoneSide(private val hooks: Hooker, private val loader: ClassLoader) {
 
     private fun answer(m: Method, call: Call) {
         val uid = Binder.getCallingUid()
-        if (uid < 10000 || isOwnUid(uid)) return
+        if (PhoneRecipients.keepDeviceState(uid) || isOwnUid(uid)) return
         val c = cells() ?: return
         if (!AppScope.covers(c, uid)) return
         try {
@@ -144,7 +144,7 @@ class PhoneSide(private val hooks: Hooker, private val loader: ClassLoader) {
     /** An app asks the modem for fresh cells: answer its callback with the simulated ones, skip the modem. */
     private fun refresh(call: Call) {
         val uid = Binder.getCallingUid()
-        if (uid < 10000 || isOwnUid(uid)) return
+        if (PhoneRecipients.keepDeviceState(uid) || isOwnUid(uid)) return
         val c = cells() ?: return
         if (!AppScope.covers(c, uid)) return
         val callback = call.args.firstOrNull { it != null && implements(it.javaClass, "android.telephony.ICellInfoCallback") } ?: return

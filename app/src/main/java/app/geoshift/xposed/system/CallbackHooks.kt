@@ -14,6 +14,7 @@ import app.geoshift.xposed.CallbackOwners
 import app.geoshift.xposed.Diag
 import app.geoshift.xposed.Fakes
 import app.geoshift.xposed.Hooker
+import app.geoshift.xposed.PhoneRecipients
 import app.geoshift.xposed.Reflect
 import app.geoshift.xposed.Sim
 import app.geoshift.xposed.failClosed
@@ -44,6 +45,10 @@ class CallbackHooks(private val hooks: Hooker, private val loader: ClassLoader, 
         if (c == null || !c.selectedOnly) return c
         val uid = CallbackOwners.ownerOf(proxy)
         val pkg = CallbackOwners.packageOf(proxy)
+        return selectedOwner(c, proxy, uid, pkg)
+    }
+
+    private fun selectedOwner(c: SimConfig, proxy: Any?, uid: Int, pkg: String?): SimConfig? {
         if (uid < 0 && pkg == null) {
             val n = unknownOwners.incrementAndGet()
             if (n == 1L || (n and (n - 1)) == 0L) report("回调归属未知 $n 次：${proxy?.javaClass?.name}；无法确认是否为选中应用")
@@ -53,7 +58,14 @@ class CallbackHooks(private val hooks: Hooker, private val loader: ClassLoader, 
 
     private fun locationConfig() = Sim.config.takeIf { it.locationOn }
     private fun gnssConfig() = Sim.config.takeIf { it.gnssOn }
-    private fun cellConfig() = Sim.config.takeIf { it.cellsOn }
+    private fun cellConfig(proxy: Any?, signalOnly: Boolean = false): SimConfig? {
+        val c = Sim.config.takeIf { it.cellsOn } ?: return null
+        // Binder.getCallingUid() here identifies the sender, not the registered listener.
+        val uid = CallbackOwners.ownerOf(proxy)
+        val pkg = CallbackOwners.packageOf(proxy)
+        if (PhoneRecipients.keepDeviceState(uid, pkg, signalOnly)) return null
+        return if (c.selectedOnly) selectedOwner(c, proxy, uid, pkg) else c
+    }
 
     /** For an app the simulation does not cover: a simulated fix becomes the real one (or nothing). */
     private fun realFor(c: SimConfig, item: Any?): Location? {
@@ -156,42 +168,42 @@ class CallbackHooks(private val hooks: Hooker, private val loader: ClassLoader, 
     private fun installPhoneState() {
         val cls = "com.android.internal.telephony.IPhoneStateListener\$Stub\$Proxy"
         proxy(cls, "onCellInfoChanged", "基站列表回调") { call ->
-            val c = forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            val c = cellConfig(call.thisObject) ?: return@proxy
             if (call.args.isEmpty()) return@proxy
             call.failClosed("基站列表回调", ::report) { call.args[0] = Fakes.cellsOrEmpty(c); hit("基站") }
         }
         proxy(cls, "onCellLocationChanged", "基站位置回调") { call ->
-            val c = forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            val c = cellConfig(call.thisObject) ?: return@proxy
             if (call.args.isEmpty()) return@proxy
             call.failClosed("基站位置回调", ::report) { call.args[0] = Fakes.cellIdentityOrEmpty(c); hit("基站") }
         }
         proxy(cls, "onServiceStateChanged", "网络状态回调") { call ->
-            val c = forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            val c = cellConfig(call.thisObject) ?: return@proxy
             val state = call.args.firstOrNull() ?: return@proxy
             call.failClosed("网络状态回调", ::report) { call.args[0] = Fakes.serviceState(state, c); hit("基站") }
         }
         proxy(cls, "onBarringInfoChanged", "接入限制回调") { call ->
-            forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            cellConfig(call.thisObject) ?: return@proxy
             val info = call.args.firstOrNull() ?: return@proxy
             call.failClosed("接入限制回调", ::report) { call.args[0] = Reflect.call(info, "createLocationInfoSanitizedCopy"); hit("基站") }
         }
         proxy(cls, "onRegistrationFailed", "注册失败回调") { call ->
-            val c = forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            val c = cellConfig(call.thisObject) ?: return@proxy
             if (call.args.isEmpty()) return@proxy
             call.failClosed("注册失败回调", ::report) { call.args[0] = Fakes.cellIdentityOrEmpty(c); hit("基站") }
         }
         proxy(cls, "onSignalStrengthsChanged", "信号强度回调", optional = true) { call ->
-            val c = forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            val c = cellConfig(call.thisObject, signalOnly = true) ?: return@proxy
             val sig = call.args.firstOrNull() ?: return@proxy
             call.failClosed("信号强度回调", ::report) { call.args[0] = Fakes.signalStrength(sig, c); hit("基站") }
         }
         proxy(cls, "onPhysicalChannelConfigChanged", "物理信道回调", optional = true) { call ->
-            forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            cellConfig(call.thisObject) ?: return@proxy
             if (call.args.isEmpty()) return@proxy
             call.failClosed("物理信道回调", ::report) { call.args[0] = ArrayList<Any>(); hit("基站") }
         }
         proxy(cls, "onDisplayInfoChanged", "网络制式显示回调", optional = true) { call ->
-            val c = forOwner(cellConfig(), call.thisObject) ?: return@proxy
+            val c = cellConfig(call.thisObject) ?: return@proxy
             val info = call.args.firstOrNull() ?: return@proxy
             if (c.cells.isEmpty()) return@proxy
             call.failClosed("网络制式显示回调", ::report) { call.args[0] = Fakes.displayInfo(info, c); hit("基站") }

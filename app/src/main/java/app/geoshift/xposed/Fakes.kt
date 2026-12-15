@@ -348,31 +348,31 @@ object Fakes {
     /** Clean SignalStrength containing only the simulated cell RAT signal(s), preventing real RAT leaks. */
     fun signalStrength(original: Any, c: SimConfig): Any {
         val primary = primaryCell(c) ?: return original
-        val fresh = runCatching { Reflect.newInstance(original.javaClass) }.getOrNull() ?: return original
         val nowMs = SystemClock.elapsedRealtime()
-        val specs = buildList {
-            add(primary)
-            if (hasNsaPair(c)) {
-                c.cells.firstOrNull { it.registered && it.type == CellType.NR }?.let { add(it) }
-            }
+        val secondary = if (hasNsaPair(c)) c.cells.firstOrNull { it.registered && it.type == CellType.NR } else null
+        return assembleSignal(original.javaClass, primary, secondary) { spec ->
+            checkNotNull(Reflect.call(cell(spec, c.noiseSeed, nowMs), "getCellSignalStrength"))
         }
-        for (spec in specs) {
-            runCatching {
-                val fakeCell = cell(spec, c.noiseSeed, nowMs)
-                val sig = Reflect.call(fakeCell, "getCellSignalStrength") ?: return@runCatching
-                val field = when (spec.type) {
-                    CellType.NR -> "mNr"
-                    CellType.LTE -> "mLte"
-                    CellType.GSM -> "mGsm"
-                    CellType.WCDMA -> "mWcdma"
-                    CellType.CDMA -> "mCdma"
-                }
-                if (Reflect.hasField(fresh.javaClass, field)) {
-                    Reflect.set(fresh, field, sig, "基站信号")
-                }
+    }
+
+    internal fun assembleSignal(
+        type: Class<*>, primary: CellSpec, secondary: CellSpec?, signalFor: (CellSpec) -> Any,
+    ): Any {
+        val fresh = Reflect.newInstance(type)
+        fun install(spec: CellSpec) {
+            val field = when (spec.type) {
+                CellType.NR -> "mNr"
+                CellType.LTE -> "mLte"
+                CellType.GSM -> "mGsm"
+                CellType.WCDMA -> "mWcdma"
+                CellType.CDMA -> "mCdma"
             }
+            Reflect.set(fresh, field, signalFor(spec), "基站信号")
         }
-        Reflect.callOrNull(fresh, "updateLevel", null, null) ?: Reflect.callOrNull(fresh, "updateLevel")
+        // A missing primary must reach the caller's error handler, never publish an empty object.
+        install(primary)
+        if (secondary != null) runCatching { install(secondary) }
+        // cell() already sets mLevel. Recalculating with null carrier/service state can erase it.
         return fresh
     }
 

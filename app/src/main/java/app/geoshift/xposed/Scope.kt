@@ -63,6 +63,41 @@ object AppScope {
     }
 }
 
+/** System UI consumes the phone's actual state even when simulation targets all apps. */
+internal object PhoneRecipients {
+    private const val SYSTEM_UI = "com.android.systemui"
+    private const val USER_RANGE = 100_000
+
+    // SystemUI often has an ordinary app id. Cache only a successful system package lookup.
+    @Volatile private var systemUiId: Int? = null
+
+    private fun resolveSystemUiId(): Int? {
+        systemUiId?.let { return it }
+        val pm = Contexts.get()?.packageManager ?: return null
+        val token = Binder.clearCallingIdentity()
+        return try {
+            val info = pm.getApplicationInfo(SYSTEM_UI, 0)
+            if (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0) return null
+            (info.uid % USER_RANGE).also { systemUiId = it }
+        } catch (_: Exception) {
+            null
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    fun keepDeviceState(
+        uid: Int, pkg: String? = null, signalOnly: Boolean = false, systemUi: () -> Int? = ::resolveSystemUiId,
+    ): Boolean {
+        if (pkg == SYSTEM_UI) return true
+        // A listener registered before tracking started may be SystemUI. Preserve only
+        // signal strength for unidentified listeners, never bypass cell identity scoping.
+        if (uid < 0) return signalOnly && pkg == null
+        val appId = uid % USER_RANGE
+        return appId < 10_000 || appId == systemUi()
+    }
+}
+
 /**
  * Remembers which app registered each callback Binder, so a hook on a callback proxy (where the
  * receiving app is otherwise unknown) can tell whose callback it is. Filled by hooking the service
