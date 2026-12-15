@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
@@ -43,7 +42,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,20 +64,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.geoshift.core.CellSignalSample
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
-import app.geoshift.core.CellQuality
 import app.geoshift.data.CellPreset
+import app.geoshift.data.CellDraft
+import app.geoshift.core.radioAt
+import app.geoshift.core.mhz
+import app.geoshift.core.playbackBandwidth
 import app.geoshift.data.ConsistencyWarning
 import app.geoshift.data.Geoshift
 import app.geoshift.data.RecordKind
 import app.geoshift.data.Record
 import app.geoshift.data.UserError
-import app.geoshift.data.Validate
 import app.geoshift.data.modeLabel
 import app.geoshift.data.cellGroup
 import app.geoshift.data.wifiGroup
@@ -103,7 +102,6 @@ import app.geoshift.ui.components.IosSwitch
 import app.geoshift.ui.components.PortalCard
 import app.geoshift.ui.components.RowDivider
 import app.geoshift.ui.components.SectionTitle
-import app.geoshift.ui.components.Segmented
 import app.geoshift.ui.components.SettingGroup
 import app.geoshift.ui.components.SettingRow
 import app.geoshift.ui.components.StatusPill
@@ -461,6 +459,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<CellPreset?>(null) }
     var scan by remember { mutableStateOf<List<ScanRow<ScannedCell>>?>(null) }
     var groupOpen by remember { mutableStateOf(false) }
+    var pendingNeighbor by remember { mutableStateOf<String?>(null) }
     var showCellList by remember { mutableStateOf(false) }
     var pendingCellAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
     val sampleTime by rememberSignalTime(r.cellEnabled && r.cells.isNotEmpty(), s.settings.lowPerformanceMode)
@@ -475,7 +474,9 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     SignalPage("基站模拟", onBack, onScan = {
         vm.toast("扫描基站信息中...")
         vm.run<List<ScanRow<ScannedCell>>>(onDone = { if (it.isEmpty()) vm.toast("没有找到基站") else scan = it }) { scanCells() }
-    }, addLabel = "添加基站", onAdd = { creating = CellDraft() }) {
+    }, addLabel = "添加基站", onAdd = {
+        creating = CellDraft.manual(r.cells + s.cellPresets.map { it.cell })
+    }) {
         item {
             val cell = r.cells.firstOrNull { it.registered } ?: r.cells.firstOrNull()
             SwitchCard(
@@ -509,7 +510,9 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            val metrics = cellMeasurements(serving.type, serving.registered, serving.bandwidthKhz,
+            val metrics = listOfNotNull(serving.type.radioAt(serving.channel)?.label(),
+                serving.playbackBandwidth()?.takeIf { serving.type == CellType.NR }?.let { "BW ${mhz(it)} MHz" }
+            ) + cellMeasurements(serving.type, serving.registered, serving.bandwidthKhz,
                 serving.timingAdvance, serving.quality, RadioSignal.cellSample(serving, r.noiseSeed, sampleTime))
             if (metrics.isNotEmpty()) Text(metrics.joinToString("  ·  "), Modifier.padding(horizontal = 20.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -548,32 +551,47 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         }
         item {
             TextButton(onClick = {
-                if (s.cellPresets.size < 2) vm.toast("请先添加至少两个预设") else groupOpen = true
+                when {
+                    s.cellPresets.none { it.cell.registered } -> vm.toast("请先添加主小区预设")
+                    s.cellPresets.size < 2 -> vm.toast("请再添加一个邻区或主小区预设")
+                    else -> groupOpen = true
+                }
             }, modifier = Modifier.fillMaxWidth()) { Text("组合主小区与邻区") }
-            SectionTitle("预设 · 点击单独应用")
+            SectionTitle("预设 · 点主小区应用，点邻区组合")
         }
         if (s.cellPresets.isEmpty()) item { EmptyState(Icons.Rounded.CellTower, "没有基站预设", "点击「扫描」可添加或一键模拟全部基站小区，也可手动添加基站预设") }
         items(s.cellPresets, key = { it.id }) { p ->
             PresetItem(Icons.Rounded.CellTower, p.name,
-                "${p.cell.type} · ${formatCellDetail(p.cell)}",
-                active = r.cellEnabled && r.cells.any { p.cell.copy(registered = it.registered) == it },
-                onApply = { runWithCellCheck(listOf(p.cell)) { vm.run("${p.name} 的基站设置已应用") { applyCellPreset(p.id) } } },
+                "${if (p.cell.registered) "主小区" else "邻区"} · ${p.cell.type} · ${formatCellDetail(p.cell)}",
+                active = r.cellEnabled && r.cells.any { c -> p.cell.copy(registered = c.registered, timingAdvance = p.cell.timingAdvance.takeIf { c.registered }) == c },
+                onApply = {
+                    if (p.cell.registered) runWithCellCheck(listOf(p.cell)) {
+                        vm.run("${p.name} 的基站设置已应用") { applyCellPreset(p.id) }
+                    } else if (s.cellPresets.none { it.cell.registered }) vm.toast("请先添加主小区预设")
+                    else { pendingNeighbor = p.id; groupOpen = true }
+                },
                 onEdit = { editing = p }, onDelete = { deleting = p })
         }
     }
 
     if (groupOpen) GroupDialog(
         "组合主小区与邻区", "主小区", "邻区", s.cellPresets,
-        remember(s.cellPresets, r.cells) { r.cells.mapNotNull { c -> s.cellPresets.find { it.cell.copy(registered = c.registered) == c }?.id } },
-        { "${it.cell.type} · ${formatCellDetail(it.cell)}" }, { groupOpen = false },
+        remember(s.cellPresets, r.cells, pendingNeighbor) {
+            val current = r.cells.mapNotNull { c -> s.cellPresets.find { it.cell.copy(registered = c.registered,
+                timingAdvance = it.cell.timingAdvance.takeIf { c.registered }) == c }?.id }
+            (current + listOfNotNull(pendingNeighbor)).distinct()
+        },
+        { "${if (it.cell.registered) "主小区" else "邻区"} · ${it.cell.type} · ${formatCellDetail(it.cell)}" },
+        { groupOpen = false; pendingNeighbor = null }, canLead = { it.cell.registered },
     ) { chosen ->
         val group = cellGroup(chosen, Build.VERSION.SDK_INT)
+        pendingNeighbor = null
         groupOpen = false
         runWithCellCheck(group) {
             vm.run("已模拟主小区和 ${group.size - 1} 个邻区") { applyCellGroup(chosen.map { it.id }) }
         }
     }
-    val form = editing?.let { CellDraft.of(it.name, it.cell) } ?: creating
+    val form = editing?.let { CellDraft(it.name, it.cell) } ?: creating
     if (form != null) {
         val id = editing?.id
         CellDialog(form, title = if (editing != null) "编辑基站" else "添加基站", onDismiss = { editing = null; creating = null }) { name, cell ->
@@ -600,7 +618,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
             },
             onPick = { row ->
                 scan = null
-                creating = CellDraft.scanned(row.title, row.value)
+                try { creating = CellDraft.scanned(row.title, row.value) } catch (e: UserError) { vm.toast(e.message.orEmpty()) }
             },
             onDismiss = { scan = null },
         )
@@ -633,134 +651,26 @@ private fun formatCellDetail(c: CellSpec, live: CellSignalSample? = null): Strin
     formatCellMetrics(c.type.name, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm,
         registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality, live = live)
 
-private val CELL_FIELDS = listOf(
-    Triple("mcc", "移动国家代码 MCC", "中国为460"),
-    Triple("mnc", "移动网络代码 MNC", "移动 00 · 联通 01 · 电信 11"),
-    Triple("area", "位置区域码 TAC/LAC", "0–65535"),
-    Triple("cid", "小区识别码 CID", "LTE 0–268435455，GSM 0–65535"),
-    Triple("pci", "物理小区 PCI", "LTE 0–503"),
-    Triple("channel", "频点 EARFCN/ARFCN", "可选"),
-    Triple("rssi", "信号强度 dBm", "-160 ~ -20"),
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit, onSave: (String, CellSpec) -> Unit) {
-    var type by remember { mutableStateOf(if (initial.type in listOf("GSM", "NR")) initial.type else "LTE") }
-    var name by remember { mutableStateOf(initial.name) }
-    val values = remember {
-        androidx.compose.runtime.mutableStateMapOf(
-            "mcc" to initial.mcc, "mnc" to initial.mnc, "area" to initial.area, "cid" to initial.cid,
-            "pci" to initial.pci, "channel" to initial.channel, "rssi" to initial.dbm,
-        )
-    }
-    val unsupported = initial.type !in listOf("LTE", "GSM", "NR")
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (unsupported) Text("手动预设仅支持 LTE / GSM / NR，已按下方类型保存；若需直接模拟包括 ${initial.type} 在内的所有扫描基站，请使用扫描面板的「模拟全部」。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                if (type == "NR" && Build.VERSION.SDK_INT < 29) Text("5G NR 基站模拟需要 Android 10 或更高版本。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                OutlinedTextField(name, { name = it }, label = { Text("名称") }, placeholder = { Text("未命名基站") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Segmented(listOf("LTE", "GSM", "NR"), listOf("LTE", "GSM", "NR").indexOf(type)) { type = listOf("LTE", "GSM", "NR")[it] }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Geoshift.CARRIERS.forEach { (label, mcc, mnc) ->
-                        FilterChip(selected = values["mcc"] == mcc && values["mnc"] == mnc,
-                            onClick = { values["mcc"] = mcc; values["mnc"] = mnc }, label = { Text(label) })
-                    }
-                }
-                CELL_FIELDS.filter { type != "GSM" || it.first != "pci" }.forEach { (key, label, hint) ->
-                    val support = when (type) {
-                        "NR" -> when (key) {
-                            "area" -> "NR TAC 0–16777215"
-                            "cid" -> "NR NCI 0–68719476735"
-                            "pci" -> "NR PCI 0–1007"
-                            "channel" -> "NR-ARFCN 0–3279165"
-                            "rssi" -> "NR -156 ~ -31 dBm"
-                            else -> hint
-                        }
-                        "GSM" -> when (key) {
-                            "area" -> "LAC 0–65535"
-                            "cid" -> "CID 0–65535"
-                            "channel" -> "ARFCN 0–1023"
-                            else -> hint
-                        }
-                        else -> if (key == "channel") "EARFCN 0–262143" else hint
-                    }
-                    OutlinedTextField(
-                        value = values[key].orEmpty(), onValueChange = { values[key] = it },
-                        label = { Text(when (key) {
-                            "cid" -> "小区识别码 ${cellCidLabel(type)}"
-                            "area" -> "位置区域码 ${app.geoshift.data.cellAreaLabel(type)}"
-                            "pci" -> "物理小区 ${cellPciLabel(type)}"
-                            else -> label
-                        }) }, supportingText = { Text(support) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val gsm = type == "GSM"
-                onSave(name.ifBlank { "未命名基站" }, CellSpec(
-                    type = CellType.valueOf(type),
-                    mcc = values["mcc"]!!.trim(), mnc = values["mnc"]!!.trim(),
-                    cid = values["cid"]!!.trim().toLongOrNull() ?: -1,
-                    area = values["area"]!!.trim().toIntOrNull() ?: -1,
-                    pci = if (gsm) 0 else values["pci"]!!.trim().toIntOrNull() ?: -1,
-                    channel = values["channel"]!!.trim().let { if (it.isEmpty()) 0 else it.toIntOrNull() ?: -1 },
-                    dbm = values["rssi"]!!.trim().let { if (it.isEmpty()) -85 else it.toIntOrNull() ?: 0 },
-                    registered = initial.registered,
-                    quality = initial.quality.takeIf { type == initial.type },
-                    bandwidthKhz = initial.bandwidthKhz.takeIf { type == initial.type },
-                    timingAdvance = initial.timingAdvance.takeIf { type == initial.type && initial.registered },
-                ))
-            }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
 /** Editor contents for a Wi-Fi preset. */
 internal data class WifiDraft(val name: String = "", val ssid: String = "", val bssid: String = "", val scan: ScannedWifi? = null)
-
-/** Editor contents for a cell preset, as text fields. */
-private data class CellDraft(
-    val name: String = "", val type: String = "LTE", val mcc: String = "460", val mnc: String = "00", val area: String = "",
-    val cid: String = "", val pci: String = "0", val channel: String = "0", val dbm: String = "-85", val registered: Boolean = true,
-    val bandwidthKhz: Int? = null, val timingAdvance: Int? = null,
-    val quality: CellQuality? = null,
-) {
-    companion object {
-        fun of(name: String, c: CellSpec) = CellDraft(name, c.type.name, c.mcc, c.mnc, c.area.toString(), c.cid.toString(),
-            c.pci.toString(), c.channel.toString(), c.dbm.toString(), c.registered, c.bandwidthKhz, c.timingAdvance, c.quality)
-
-        fun scanned(name: String, c: ScannedCell) = CellDraft(name, c.type, c.mcc.ifEmpty { "460" }, c.replayMnc.ifEmpty { "00" },
-            c.area?.toString().orEmpty(), c.cid?.toString().orEmpty(), (c.pci ?: 0).toString(), (c.channel ?: 0).toString(),
-            c.measuredDbm?.toString().orEmpty(), c.registered, c.bandwidthKhz, c.timingAdvance, c.quality)
-    }
-}
 
 @Composable
 private fun <T : Record> GroupDialog(
     title: String, primary: String, other: String, presets: List<T>, initial: List<String>,
-    details: (T) -> String, onDismiss: () -> Unit, onApply: (List<T>) -> Unit,
+    details: (T) -> String, onDismiss: () -> Unit, canLead: (T) -> Boolean = { true }, onApply: (List<T>) -> Unit,
 ) {
     var ids by remember { mutableStateOf(initial) }
     val byId = remember(presets) { presets.associateBy { it.id } }
-    val chosen = ids.mapNotNull(byId::get)
+    val selected = ids.mapNotNull(byId::get)
+    val leader = selected.firstOrNull(canLead)
+    val chosen = if (leader == null) selected else listOf(leader) + selected.filterNot { it.id == leader.id }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column {
-                Text("第一个选中的预设作为$primary，其余作为$other。再次点击可取消选择。", style = MaterialTheme.typography.bodySmall)
+                Text(if (presets.any { !canLead(it) }) "请选择一个$primary，可搭配多个$other。" else "第一个选中的预设作为$primary，其余作为$other。再次点击可取消选择。", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(presets, key = { it.id }) { p ->
@@ -775,15 +685,15 @@ private fun <T : Record> GroupDialog(
                                 Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(details(p), style = MaterialTheme.typography.bodySmall)
                             }
-                            if (chosen.firstOrNull()?.id == p.id) Text(primary, color = MaterialTheme.colorScheme.primary)
-                            else TextButton(onClick = { ids = listOf(p.id) + (ids - p.id); error = null }) { Text("设为$primary") }
+                            if (leader?.id == p.id) Text(primary, color = MaterialTheme.colorScheme.primary)
+                            else if (canLead(p)) TextButton(onClick = { ids = listOf(p.id) + (ids - p.id); error = null }) { Text("设为$primary") }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = chosen.isNotEmpty(), onClick = {
+            TextButton(enabled = leader != null, onClick = {
                 try { onApply(chosen) } catch (e: UserError) { error = e.message }
             }) { Text("应用（${chosen.size}）") }
         },

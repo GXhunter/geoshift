@@ -9,12 +9,18 @@ import app.geoshift.core.WifiSpec
 internal fun cellGroup(presets: List<CellPreset>, sdk: Int): List<CellSpec> {
     if (presets.size !in 1..Validate.MAX_CELLS) fail("请选择 1–${Validate.MAX_CELLS} 个小区。")
     val cells = presets.mapIndexed { i, p ->
+        if (i == 0 && !p.cell.registered && !Validate.cellOk(p.cell.copy(registered = true)))
+            fail("请先选择完整的主小区，再添加邻区。")
         Validate.cell(p.cell)
         if (p.cell.type == CellType.NR && sdk < 29) fail("5G NR 基站模拟需要 Android 10 或更高版本。")
-        p.cell.copy(registered = i == 0)
+        p.cell.copy(registered = i == 0, timingAdvance = p.cell.timingAdvance.takeIf { i == 0 })
     }
     if (cells.distinctBy { it.copy(registered = false, dbm = -85, bandwidthKhz = null, timingAdvance = null, quality = null) }.size != cells.size)
         fail("同一小区不能重复选择，请检查小区参数。")
+    // A partial neighbor has no CID to distinguish it from the same radio entry.
+    val byRadio = cells.groupBy { Triple(it.type, it.channel, it.pci) }
+    if (byRadio.values.any { group -> group.size > 1 && group.any { it.cid < 0 } })
+        fail("邻区与其他小区的频点和物理编号重复，请检查参数。")
     return cells
 }
 

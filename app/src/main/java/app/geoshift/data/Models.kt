@@ -5,6 +5,8 @@ import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.CellQuality
 import app.geoshift.core.validBandwidth
+import app.geoshift.core.radioAt
+import app.geoshift.core.mhz
 import app.geoshift.core.validTa
 import app.geoshift.core.Geo
 import app.geoshift.core.GnssProfile
@@ -642,6 +644,8 @@ internal fun formatCellMetrics(
         val strength = live?.dbm ?: dbm
         add(if (strength == null) "信号强度未采集" else "$strength dBm")
         val radio = CellType.entries.firstOrNull { it.name == upper }
+        if (channel != null) radio?.radioAt(channel)?.let { add(it.label()) }
+        if (radio == CellType.NR && bandwidthKhz != null && bandwidthKhz in 1..400000) add("BW ${mhz(bandwidthKhz)} MHz")
         if (radio != null) addAll(cellMeasurements(radio, registered, bandwidthKhz, timingAdvance, quality, live))
     }.joinToString(" · ")
 }

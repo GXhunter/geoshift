@@ -501,6 +501,50 @@ class Geoshift private constructor(context: Context) {
         if (running) SimulationService.nudge()
     }
 
+    /** Reissue the current point without restarting the session or touching a playing route. */
+    internal fun confirmPoint(request: PointConfirmation): String {
+        fun checkTarget() {
+            if (!request.current(store.runtime.value, store.settings.value.backend))
+                fail("模拟位置或模式已改变，请重新确认。")
+        }
+        checkTarget()
+        ensureReady()
+        if (request.backend == Backend.XPOSED) {
+            val sentAt = synchronized(bridge) {
+                val r = store.runtime.value
+                val settings = store.settings.value
+                if (!request.current(r, settings.backend)) fail("模拟位置已改变，请重新确认。")
+                val start = SystemClock.elapsedRealtime()
+                bridge.push(simConfig(settings, r), ::routePoints, r.joystick, force = true)
+                start
+            }
+            // SET queues work in system_server. Release the push lock before waiting for the echo.
+            repeat(10) {
+                SystemClock.sleep(150)
+                checkTarget()
+                if (bridge.ping() && request.moduleMatches(bridge.hookConfig, sentAt)) {
+                    checkTarget()
+                    return "模块已确认此位置"
+                }
+            }
+            fail("未收到匹配的模块回执，请检查模块连接后重试。")
+        }
+        if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            fail("请先授予精确位置权限。")
+        val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        checkTarget()
+        val sentNs = SystemClock.elapsedRealtimeNanos()
+        SimulationService.nudge()
+        repeat(20) {
+            SystemClock.sleep(100)
+            checkTarget()
+            val fix = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            if (fix != null && request.gpsMatches(LatLon(fix.latitude, fix.longitude), fix.mockFlag, fix.elapsedRealtimeNanos, sentNs))
+                return "系统 GPS 已确认此位置"
+        }
+        fail("未读到匹配的新模拟 GPS 位置，请检查系统定位后重试。")
+    }
+
     fun startPoint(p: LatLon? = null) {
         if (p != null) {
             setLocation(p)
@@ -911,6 +955,7 @@ class Geoshift private constructor(context: Context) {
 
     fun applyCellPreset(id: String) {
         val p = store.cellPresets.find(id)
+        if (!p.cell.registered) fail("邻区需要组合主小区使用。")
         if (p.cell.type == CellType.NR && Build.VERSION.SDK_INT < 29) fail("5G NR 基站模拟需要 Android 10 或更高版本。")
         requireXposed("基站模拟")
         stopAutoCaptureForSimulation()

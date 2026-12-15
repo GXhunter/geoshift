@@ -17,6 +17,8 @@ import app.geoshift.core.carrierName
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.validBandwidth
+import app.geoshift.core.playbackBandwidth
+import app.geoshift.core.radioAt
 import app.geoshift.core.Fix
 import app.geoshift.core.FixBuilder
 import app.geoshift.core.RadioSignal
@@ -189,6 +191,10 @@ object Fakes {
                 CellType.CDMA -> {}
             }
         }
+        v.type.radioAt(v.channel)?.lteBand?.let { band ->
+            if (Reflect.hasField(identity.javaClass, "mBands"))
+                runCatching { Reflect.set(identity, "mBands", intArrayOf(band), "基站频段") }
+        }
         v.type.validBandwidth(v.bandwidthKhz)?.let { bw ->
             if (Reflect.hasField(identity.javaClass, "mBandwidth")) {
                 runCatching { Reflect.set(identity, "mBandwidth", bw, "基站") }
@@ -300,6 +306,7 @@ object Fakes {
         if (c.cells.isEmpty()) return copy
         val identity = cellIdentityOrEmpty(c)
         val primary = primaryCell(c)
+        if (primary != null && primary.registered) applyServingRadio(copy, primary)
         val operator = primary?.takeIf { it.mcc.isNotBlank() && it.mnc.isNotBlank() }
         val targetTech = networkTypeFor(c)
         val nrState = if (primary?.type == CellType.NR || hasNsaPair(c)) 3 else 0
@@ -343,6 +350,16 @@ object Fakes {
             }
         }
         return copy
+    }
+
+    /** ServiceState derives LTE duplex mode from its channel, independently of CellIdentity. */
+    internal fun applyServingRadio(state: Any, primary: CellSpec) {
+        if (Reflect.hasField(state.javaClass, "mChannelNumber"))
+            runCatching { Reflect.set(state, "mChannelNumber", primary.channel, "主小区频点") }
+        if (Reflect.hasField(state.javaClass, "mCellBandwidths")) {
+            val widths = primary.playbackBandwidth()?.let { intArrayOf(it) } ?: intArrayOf()
+            runCatching { Reflect.set(state, "mCellBandwidths", widths, "主小区带宽") }
+        }
     }
 
     /** Clean SignalStrength containing only the simulated cell RAT signal(s), preventing real RAT leaks. */

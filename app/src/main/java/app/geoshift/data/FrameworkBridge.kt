@@ -133,7 +133,7 @@ class FrameworkBridge(private val context: Context) : XposedServiceHelper.OnServ
      * all the time: route steps the hooks compute themselves, joystick steps go out as MOVE commands,
      * and the stored config is rewritten only when something else changed (or every few seconds).
      */
-    @Synchronized fun push(config: SimConfig, routePoints: (String) -> List<LatLon>?, joystick: Boolean) {
+    @Synchronized fun push(config: SimConfig, routePoints: (String) -> List<LatLon>?, joystick: Boolean, force: Boolean = false) {
         val service = _service.value
         if (service == null) {
             // Even before XposedService binds (or while it reconnects), deliver an explicit full-stop directly to system_server.
@@ -159,7 +159,7 @@ class FrameworkBridge(private val context: Context) : XposedServiceHelper.OnServ
             lastMoveMotion = null
         }
         val needsJoystickFlush = joystickLive && currentMotion != lastWrittenMotion && now - lastWriteAt >= 3000
-        if (stable == lastStable && !needsJoystickFlush) return
+        if (!force && stable == lastStable && !needsJoystickFlush) return
         try {
             config.route?.let { anchor ->
                 val id = anchor.routeId

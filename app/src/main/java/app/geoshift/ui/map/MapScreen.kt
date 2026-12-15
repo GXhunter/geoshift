@@ -1071,6 +1071,7 @@ fun MapScreen(
                     onClearPoint = { vm.run("已清除模拟点") { clearPoint() } },
                     onOpenSetup = onOpenSetup,
                     onCopyCoord = { vm.toast("虚拟坐标已复制到剪贴板") },
+                    confirmation = { ConfirmPointRow(s, vm) },
                 )
             }
         }

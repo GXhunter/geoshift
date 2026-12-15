@@ -1,5 +1,6 @@
 package app.geoshift.ui.map
 
+import app.geoshift.ui.components.ButtonGuide
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -66,10 +67,11 @@ internal fun SearchBar(
     onSearch: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Box(Modifier.glass(CircleShape, palette.glass.copy(alpha = .96f), palette.glassEdge)) {
+    Row(Modifier.glass(CircleShape, palette.glass.copy(alpha = .96f), palette.glassEdge),
+        verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.text.BasicTextField(
             value = query, onValueChange = onQuery, singleLine = true,
-            modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) },
+            modifier = Modifier.weight(1f).onFocusChanged { onFocus(it.isFocused) },
             cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.blue),
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -90,6 +92,7 @@ internal fun SearchBar(
                 }
             }
         }
+        if (!searching && query.isEmpty()) ButtonGuide()
     }
 }
 

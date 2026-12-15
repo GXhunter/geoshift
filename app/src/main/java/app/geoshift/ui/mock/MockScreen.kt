@@ -110,6 +110,8 @@ import app.geoshift.ui.components.IosSwitch
 import app.geoshift.ui.components.ConfirmDialog
 import app.geoshift.ui.components.CoordinateRow
 import app.geoshift.ui.components.InputDialog
+import app.geoshift.ui.components.ButtonGuide
+import app.geoshift.ui.components.GuidePage
 import app.geoshift.ui.components.PageHeader
 import app.geoshift.ui.components.PortalCard
 import app.geoshift.ui.components.RowDivider
@@ -187,6 +189,7 @@ fun MockScreen(
             .padding(bottom = contentPadding.calculateBottomPadding() + 20.dp),
     ) {
         PageHeader("控制台") {
+            ButtonGuide(GuidePage.CONSOLE)
             if (r.enabled || r.joystick || r.autoCapture || r.cellEnabled || r.wifiEnabled || s.settings.gnss) {
                 TextButton(onClick = { vm.run("已停止全部任务") { stopEverything() } }) {
                     Text("全部停止", color = MaterialTheme.colorScheme.error)

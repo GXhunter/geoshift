@@ -193,7 +193,7 @@ data class CellSpec(
     val channel: Int = 0,
     val dbm: Int = -85,
     val registered: Boolean = true,
-    /** LTE downlink bandwidth in kHz. */
+    /** LTE downlink or manually configured NR channel bandwidth in kHz. */
     val bandwidthKhz: Int? = null,
     /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
     val timingAdvance: Int? = null,

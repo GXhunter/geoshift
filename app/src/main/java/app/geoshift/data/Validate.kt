@@ -94,6 +94,11 @@ object Validate {
     }
 
     fun cell(c: CellSpec) {
+        if (!c.registered) {
+            if (c.channel < 0 || (c.type != CellType.GSM && c.pci < 0) || !cellSimOk(c))
+                fail("请检查邻区的频点、物理小区编号和信号强度。")
+            return
+        }
         if (c.type != CellType.CDMA && (!isValidMcc(c.mcc) || !isValidMnc(c.mnc)))
             fail("MCC 应为 3 位数字（中国为 460），MNC 应为 2–3 位数字。")
         val maxCid = maxCid(c.type)

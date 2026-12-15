@@ -114,6 +114,7 @@ internal fun StatusCard(
     onClearPoint: () -> Unit,
     onOpenSetup: () -> Unit,
     onCopyCoord: () -> Unit,
+    confirmation: @Composable () -> Unit,
 ) {
     val r = s.runtime
     val haptic = LocalHapticFeedback.current
@@ -276,6 +277,7 @@ internal fun StatusCard(
                 }
             }
         }
+        if (r.enabled && !r.routeMode && r.positionSet) confirmation()
         if (expanded) {
             if (r.enabled && s.currentRoute.size >= 2) TextButton(onClick = onClearRoute) { Text("清除路线") }
             app.geoshift.ui.components.SignalSummary(s)
@@ -719,5 +721,33 @@ internal fun RouteEditorCard(
                 else Text("开始", maxLines = 1)
             }
         }
+    }
+}
+
+
+@Composable
+internal fun ConfirmPointRow(s: AppState, vm: app.geoshift.ui.AppViewModel) {
+    val r = s.runtime
+    val target = app.geoshift.data.PointConfirmation(r.position, r.noiseSeed, s.settings.backend)
+    var checking by remember(target) { mutableStateOf(false) }
+    var result by remember(target) { mutableStateOf<String?>(null) }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = if (checking) "正在重新发送并核对…" else result ?: "重新发送并核对当前坐标",
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            enabled = !checking,
+            onClick = {
+                checking = true
+                vm.run<String>(
+                    onDone = { result = it; checking = false },
+                    onError = { result = "位置未确认，请重试"; checking = false },
+                ) { confirmPoint(target) }
+            },
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        ) { Text(if (checking) "确认中…" else "确认位置") }
     }
 }
