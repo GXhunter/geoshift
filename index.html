@@ -53,16 +53,16 @@
       <div class="hero">
         <div class="wrap">
           <div class="intro">
-            <a class="version js-notes" href="https://github.com/languang666/geoshift/releases/tag/v3.10.1"
-              ><b>稳定版 <span class="js-ver">v3.10.1</span></b> 更新日志 ↗</a
+            <a class="version js-notes" href="https://github.com/languang666/geoshift/releases/tag/v3.10.2"
+              ><b>稳定版 <span class="js-ver">v3.10.2</span></b> 更新日志 ↗</a
             >
             <h1>Geoshift</h1>
             <div class="tagline">Android 虚拟定位与路线模拟</div>
-            <p>地图选点，规划步行、骑行或驾车路线。保存位置与环境数据，随时重复测试。</p>
+            <p>在地图上选一个点，或沿路线移动。记录沿途的基站、Wi-Fi 和卫星特征，随时回放。</p>
             <div class="cta">
               <a
                 class="btn primary js-cn"
-                href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.1/Geoshift-3.10.1.apk"
+                href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.2/Geoshift-3.10.2.apk"
                 ><svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -76,7 +76,7 @@
                 >国内加速下载</a
               ><a
                 class="btn js-gh"
-                href="https://github.com/languang666/geoshift/releases/download/v3.10.1/Geoshift-3.10.1.apk"
+                href="https://github.com/languang666/geoshift/releases/download/v3.10.2/Geoshift-3.10.2.apk"
                 ><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                   <path
                     d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
@@ -156,14 +156,14 @@
       </div>
       <div class="release-news">
         <div class="wrap">
-          <strong>稳定版 3.10.1</strong><span>补全主小区带宽和定时提前量。扫描失败时保留其他数据，详情里可查看失败项。</span
-          ><a href="https://github.com/languang666/geoshift/releases/tag/v3.10.1">查看更新 ↗</a>
+          <strong>稳定版 3.10.2</strong><span>恢复 RSRQ、RSSI 波动。主小区 TA 在活跃时变化，空闲时暂停显示。</span
+          ><a href="https://github.com/languang666/geoshift/releases/tag/v3.10.2">查看更新 ↗</a>
         </div>
       </div>
       <section id="features">
         <div class="wrap">
           <div class="kicker">01 / FEATURES</div>
-          <h2>从选点到路线回放</h2>
+          <h2>选点、走路线、回放环境</h2>
           <div class="grid">
             <article class="card">
               <h3>搜索与选点</h3>
@@ -173,15 +173,15 @@
               /></a>
             </article>
             <article class="card">
-              <h3>地图与采集点</h3>
-              <p>上滑状态卡查看模拟详情。密集的采集点会自动合并显示，点击数字即可放大查看。</p>
+              <h3>规划路线</h3>
+              <p>按顺序添加途经点，长按节点可拖动排序。点「开始」保存并播放，之后可以从收藏再次出发。</p>
               <a class="zoom" href="shots/map.webp" aria-label="查看完整截图，地图上的当前位置和模拟状态"
                 ><img src="shots/map.webp" alt="地图上的当前位置和模拟状态" loading="lazy"
               /></a>
             </article>
             <article class="card">
-              <h3>环境与诊断</h3>
-              <p>六个快捷入口集中在控制台。查看定位状态、调整采集参数，或进入 Wi-Fi 和基站页查看信号。</p>
+              <h3>记录与回放</h3>
+              <p>在控制台记录环境，到收藏查看采集原值。载入记录后，打开「控制台 → 基站」查看动态读数。</p>
               <a class="zoom" href="shots/console-3.10.png" aria-label="查看完整截图，模拟控制台与环境开关"
                 ><img src="shots/console-3.10.png" alt="模拟控制台与环境开关" loading="lazy"
               /></a>
@@ -193,8 +193,8 @@
         <div class="wrap split">
           <div>
             <div class="kicker">02 / SETUP</div>
-            <h2>选择安装方式</h2>
-            <p class="sub">标准模式适合基本定位测试。需要模拟 Wi-Fi、基站等环境数据时，可选择 Xposed 模式。</p>
+            <h2>第一次使用</h2>
+            <p class="sub">先安装主程序，再从下面两种模式中选一种。只测试位置和路线，选标准模式即可。</p>
             <div class="panel" id="scope">
               <h3>模拟范围</h3>
               <p>
@@ -215,16 +215,16 @@
                 >
               </li>
               <li>
-                <b>配置标准模式</b
+                <b>标准模式 · 位置和路线</b
                 ><span
                   >在系统开发者选项中找到「选择模拟位置信息应用」，选择 Geoshift。使用标准模式可直接跳到第 4
                   步。</span
                 >
               </li>
               <li>
-                <b>或启用 Xposed 模式</b
+                <b>Xposed 模式 · 环境回放</b
                 ><span
-                  >需要 Root 和 LSPosed 2.2+ 或 Vector。在框架中启用 Geoshift
+                  >需要 Android 12 及以上、Root 和 LSPosed 2.2+ 或 Vector。在框架中启用 Geoshift
                   后重启手机，进入「权限与模块」检查连接。</span
                 >
               </li>
@@ -240,6 +240,7 @@
         <div class="wrap">
           <div class="kicker">03 / DOWNLOADS</div>
           <h2>下载中心</h2>
+          <p class="sub">从 3.10.1 升级，只需覆盖安装 Geoshift 主程序。已有环境可直接回放，两个可选工具无需重装。</p>
           <div class="tools">
             <label
               >国内加速线路
@@ -257,13 +258,13 @@
             <div class="file">
               <div class="line">
                 <div>
-                  <h3>Geoshift<span class="js-ver">v3.10.1</span></h3>
+                  <h3>Geoshift<span class="js-ver">v3.10.2</span></h3>
                   <p>稳定版主程序 · <span class="js-meta">28.6 MB · 2026-12-15</span></p>
                 </div>
                 <div class="cta">
                   <a
                     class="btn primary js-cn"
-                    href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.1/Geoshift-3.10.1.apk"
+                    href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.2/Geoshift-3.10.2.apk"
                     ><svg
                       viewBox="0 0 24 24"
                       fill="none"
@@ -277,7 +278,7 @@
                     >国内加速下载</a
                   ><a
                     class="btn js-gh"
-                    href="https://github.com/languang666/geoshift/releases/download/v3.10.1/Geoshift-3.10.1.apk"
+                    href="https://github.com/languang666/geoshift/releases/download/v3.10.2/Geoshift-3.10.2.apk"
                     ><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                       <path
                         d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
@@ -288,7 +289,7 @@
               </div>
               <div class="sha js-sha-box">
                 <span>主程序 SHA-256</span
-                ><code class="js-sha">777520eef6fc1565b20bd9263c1a4da759ae9c6357e2487b454f4bbd69aaae86</code
+                ><code class="js-sha">b57ca0d43d77fdf02f6197318b2a81308ece7310fe0f6e1064063472f6275a3d</code
                 ><button id="copySha">复制校验值</button>
               </div>
             </div>
@@ -300,7 +301,7 @@
               <div class="cta extra">
                 <a
                   class="btn primary js-motion-cn"
-                  href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.1/GeoshiftMotion-1.1.2.apk"
+                  href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.2/GeoshiftMotion-1.1.2.apk"
                   ><svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -314,7 +315,7 @@
                   >国内加速下载</a
                 ><a
                   class="btn js-motion-gh"
-                  href="https://github.com/languang666/geoshift/releases/download/v3.10.1/GeoshiftMotion-1.1.2.apk"
+                  href="https://github.com/languang666/geoshift/releases/download/v3.10.2/GeoshiftMotion-1.1.2.apk"
                   ><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                     <path
                       d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
@@ -331,7 +332,7 @@
               <div class="cta extra">
                 <a
                   class="btn primary js-probe-cn"
-                  href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.1/GeoProbe.apk"
+                  href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.2/GeoProbe.apk"
                   ><svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -345,7 +346,7 @@
                   >国内加速下载</a
                 ><a
                   class="btn js-probe-gh"
-                  href="https://github.com/languang666/geoshift/releases/download/v3.10.1/GeoProbe.apk"
+                  href="https://github.com/languang666/geoshift/releases/download/v3.10.2/GeoProbe.apk"
                   ><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                     <path
                       d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
@@ -371,6 +372,16 @@
           </div>
           <div>
             <details>
+              <summary>怎样查看主小区的 BW 和 TA？</summary>
+              <p>先停止模拟和自动采集，在「控制台」点「记录环境」并确认。打开「收藏 → 环境」，选中刚保存的记录，点「查看详情」。基站一栏显示采集时的带宽（BW）和定时提前量（TA）。</p>
+              <p>要看动态读数，选中同一条记录，点「载入并开始模拟」，再打开「控制台 → 基站」。LTE 的 RSRQ、RSSI 和 5G 的 SS-RSRQ 会随时间波动。</p>
+            </details>
+            <details>
+              <summary>为什么 TA 有时是空闲，有时标着「模拟」？</summary>
+              <p>回放会交替模拟空闲和活跃状态。空闲时没有 TA 读数，恢复活跃后，TA 在采集值附近小幅变化。采集值为 0 时，仍以 0 为基准。</p>
+              <p>如果原记录没有 TA，活跃时会显示带「模拟」标记的临时值。它不会写回收藏。已有记录可以直接回放，只有想补录实测值时才需要重新采集。</p>
+            </details>
+            <details>
               <summary>国内下载很慢或打不开？</summary>
               <p>
                 「国内加速下载」经第三方 GitHub
@@ -391,10 +402,6 @@
                 点击地图上的采集点，选「多选」后继续点选。点「核对并删除」查看来源、时间和坐标，点击记录可返回地图核对位置。
                 确认删除会移除对应环境记录。只删一个点时，可直接点采集点卡片上的「删除」。
               </p>
-            </details>
-            <details>
-              <summary>怎样查看主小区的 BW 和 TA？</summary>
-              <p>在「控制台」点「记录环境」并确认。打开「收藏 → 环境」，选中刚保存的记录，在「查看详情 → 基站」中查看带宽（BW）和定时提前量（TA）。旧记录需重新采集。手机没有上报的值显示为「未采集」，TA 为 0 时保留 0。</p>
             </details>
             <details>
               <summary>从 3.9.x 或更早的 3.x 版本升级前要做什么？</summary>
@@ -429,8 +436,7 @@
             <details>
               <summary>怎样只对指定应用启用模拟？</summary>
               <p>
-                在 Xposed 模式下，进入「设置 →
-                模拟范围」，切换到「仅选中的应用」并保存。共享定位服务可能影响其他应用，建议分别核对测试结果。
+                在 Xposed 模式下，进入「设置 → 模拟设置 → 模拟范围」，切换到「仅选中的应用」并保存。共享定位服务可能影响其他应用，建议分别核对测试结果。
               </p>
             </details>
             <details>
@@ -453,7 +459,7 @@
               <p>
                 独立的探针应用，以普通应用身份读取全部定位线索并显示是否为模拟值，用来验证模块在你的手机上是否完整生效。<a
                   class="js-probe"
-                  href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.1/GeoProbe.apk"
+                  href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.10.2/GeoProbe.apk"
                   >下载 GeoProbe</a
                 >
               </p>
@@ -554,11 +560,11 @@
         };
         var REPO = "languang666/geoshift";
         var state = {
-          tag: "v3.10.1",
+          tag: "v3.10.2",
           motionVer: "v1.1.2",
-          apk: "https://github.com/" + REPO + "/releases/download/v3.10.1/Geoshift-3.10.1.apk",
-          motion: "https://github.com/" + REPO + "/releases/download/v3.10.1/GeoshiftMotion-1.1.2.apk",
-          probe: "https://github.com/" + REPO + "/releases/download/v3.10.1/GeoProbe.apk",
+          apk: "https://github.com/" + REPO + "/releases/download/v3.10.2/Geoshift-3.10.2.apk",
+          motion: "https://github.com/" + REPO + "/releases/download/v3.10.2/GeoshiftMotion-1.1.2.apk",
+          probe: "https://github.com/" + REPO + "/releases/download/v3.10.2/GeoProbe.apk",
         };
         function all(sel) {
           return [].slice.call(document.querySelectorAll(sel));
