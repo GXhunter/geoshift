@@ -1,5 +1,6 @@
 package app.geoshift.data
 
+import app.geoshift.core.CellSignalSample
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.CellQuality
@@ -629,6 +630,7 @@ internal fun formatCellMetrics(
     bandwidthKhz: Int? = null,
     timingAdvance: Int? = null,
     quality: CellQuality? = null,
+    live: CellSignalSample? = null,
 ): String {
     val upper = type.uppercase(Locale.ROOT)
     return buildList {
@@ -637,14 +639,16 @@ internal fun formatCellMetrics(
         cid?.takeIf { it >= 0 }?.let { add("${cellCidLabel(upper)} $it") }
         if (upper != "GSM") pci?.takeIf { it >= 0 }?.let { add("${cellPciLabel(upper)} $it") }
         channel?.takeIf { it >= 0 }?.let { add("CH $it") }
-        add(if (dbm == null) "信号强度未采集" else "$dbm dBm")
+        val strength = live?.dbm ?: dbm
+        add(if (strength == null) "信号强度未采集" else "$strength dBm")
         val radio = CellType.entries.firstOrNull { it.name == upper }
-        if (radio != null) addAll(cellMeasurements(radio, registered, bandwidthKhz, timingAdvance, quality))
+        if (radio != null) addAll(cellMeasurements(radio, registered, bandwidthKhz, timingAdvance, quality, live))
     }.joinToString(" · ")
 }
 
 internal fun cellMeasurements(
     type: CellType, registered: Boolean, bandwidthKhz: Int?, timingAdvance: Int?, quality: CellQuality? = null,
+    live: CellSignalSample? = null,
 ) = buildList {
     if (type == CellType.LTE) {
         val bw = type.validBandwidth(bandwidthKhz)
@@ -652,14 +656,20 @@ internal fun cellMeasurements(
         else if (registered) add("BW 未采集")
     }
     if (registered && (type == CellType.LTE || type == CellType.GSM || type == CellType.NR)) {
-        val ta = type.validTa(timingAdvance)
+        val captured = type.validTa(timingAdvance)
+        val ta = if (live == null) captured else live.timingAdvance
+        val suffix = if (type == CellType.NR) " μs" else ""
         add(when {
-            ta == null -> "TA 未采集"
-            type == CellType.NR -> "TA $ta μs"
-            else -> "TA $ta"
+            live == null && ta == null -> "TA 未采集"
+            ta == null -> "TA 空闲"
+            captured == null -> "TA $ta$suffix（模拟）"
+            else -> "TA $ta$suffix"
         })
     }
-    quality?.validated(type)?.let { q ->
+    val displayed = if (live != null && (type == CellType.LTE || type == CellType.NR)) {
+        (quality ?: CellQuality()).copy(rsrq = live.rsrq, rssi = if (type == CellType.LTE) live.rssi else null)
+    } else quality
+    displayed?.validated(type)?.let { q ->
         q.rsrq?.let { add(if (type == CellType.NR) "SS-RSRQ $it dB" else "RSRQ $it dB") }
         q.snrTenths?.let {
             val value = java.math.BigDecimal.valueOf(it.toLong(), 1).stripTrailingZeros().toPlainString()

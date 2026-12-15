@@ -17,7 +17,6 @@ import app.geoshift.core.carrierName
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.validBandwidth
-import app.geoshift.core.validTa
 import app.geoshift.core.Fix
 import app.geoshift.core.FixBuilder
 import app.geoshift.core.RadioSignal
@@ -195,23 +194,22 @@ object Fakes {
                 runCatching { Reflect.set(identity, "mBandwidth", bw, "基站") }
             }
         }
-        if (v.registered) v.type.validTa(v.timingAdvance)?.let { ta ->
-            if (Reflect.hasField(signal.javaClass, "mTimingAdvance")) {
-                runCatching { Reflect.set(signal, "mTimingAdvance", ta, "基站信号") }
-            }
-        }
         val sample = RadioSignal.cellSample(v, seed, atMs)
+        if ((v.type == CellType.LTE || v.type == CellType.NR || v.type == CellType.GSM) &&
+            Reflect.hasField(signal.javaClass, "mTimingAdvance")) {
+            runCatching { Reflect.set(signal, "mTimingAdvance", sample.timingAdvance ?: Int.MAX_VALUE, "基站信号") }
+        }
         val quality = v.quality?.validated(v.type)
         when (v.type) {
             CellType.NR -> {
                 Reflect.set(signal, "mSsRsrp", sample.dbm.coerceIn(-140, -44), "基站信号")
-                if (Reflect.hasField(signal.javaClass, "mSsRsrq")) runCatching { Reflect.set(signal, "mSsRsrq", quality?.rsrq ?: sample.rsrq, "基站信号") }
+                if (Reflect.hasField(signal.javaClass, "mSsRsrq")) runCatching { Reflect.set(signal, "mSsRsrq", sample.rsrq, "基站信号") }
                 if (Reflect.hasField(signal.javaClass, "mSsSinr")) runCatching { Reflect.set(signal, "mSsSinr", quality?.snrTenths?.div(10) ?: sample.sinr, "基站信号") }
             }
             CellType.LTE -> {
                 Reflect.set(signal, "mRsrp", sample.dbm.coerceIn(-140, -44), "基站信号")
-                if (Reflect.hasField(signal.javaClass, "mRssi")) runCatching { Reflect.set(signal, "mRssi", quality?.rssi ?: sample.rssi, "基站信号") }
-                if (Reflect.hasField(signal.javaClass, "mRsrq")) runCatching { Reflect.set(signal, "mRsrq", quality?.rsrq ?: sample.rsrq, "基站信号") }
+                if (Reflect.hasField(signal.javaClass, "mRssi")) runCatching { Reflect.set(signal, "mRssi", sample.rssi, "基站信号") }
+                if (Reflect.hasField(signal.javaClass, "mRsrq")) runCatching { Reflect.set(signal, "mRsrq", sample.rsrq, "基站信号") }
                 if (Reflect.hasField(signal.javaClass, "mRssnr")) runCatching { Reflect.set(signal, "mRssnr", quality?.lteSnr(Build.VERSION.SDK_INT) ?: sample.sinr, "基站信号") }
                 if (Reflect.hasField(signal.javaClass, "mCqi")) runCatching { Reflect.set(signal, "mCqi", quality?.cqi ?: sample.cqi, "基站信号") }
             }

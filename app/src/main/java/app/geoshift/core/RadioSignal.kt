@@ -11,6 +11,8 @@ data class CellSignalSample(
     val sinr: Int,
     val cqi: Int,
     val level: Int,
+    /** No observation during a simulated idle interval or on a neighbor. */
+    val timingAdvance: Int?,
 )
 
 /**
@@ -72,6 +74,33 @@ object RadioSignal {
         return thresholds.count { dbm >= it }
     }
 
+    // Use one activity timeline for all registered cells in a session. This is a
+    // simulation clock, independent of the handset's actual traffic and polling rate.
+    private fun timingAdvance(spec: CellSpec, seed: Long, atMs: Long, channel: Long): Int? {
+        if (!spec.registered) return null
+        val max = when (spec.type) {
+            CellType.GSM -> 219
+            CellType.LTE, CellType.NR -> 1282
+            else -> return null
+        }
+        val slotMs = 44_000L
+        val time = atMs.coerceAtLeast(0L) + (Noise.unit(seed, K2) * slotMs).toLong()
+        val slot = time / slotMs
+        val idleStart = 12_000L + (Noise.unit(slot, seed xor K3) * 10_000).toLong()
+        val idleMs = 8_000L + (Noise.unit(slot, seed xor K4) * 8_000).toLong()
+        if (time % slotMs in idleStart until idleStart + idleMs) return null
+
+        // An absent reading cannot establish distance. Use a small synthetic
+        // baseline for this session only, never persisted into the saved scan.
+        val base = spec.type.validTa(spec.timingAdvance)
+            ?: 2 + (Noise.unit(channel, seed xor K5) * 7).toInt()
+        val seconds = atMs / 1000.0
+        val phase = Noise.unit(channel, seed xor K6) * 2 * kotlin.math.PI
+        val drift = 1.15 * kotlin.math.sin(seconds / 2.8 + phase) +
+            0.6 * Noise.smooth(seconds, 9.0, seed, channel xor K7)
+        return (base + drift.roundToInt()).coerceIn(0, max)
+    }
+
     fun cellSample(spec: CellSpec, seed: Long, atMs: Long): CellSignalSample {
         val t = atMs / 1000.0
         val ch = cellChannel(spec)
@@ -86,13 +115,19 @@ object RadioSignal {
         val liveDbm = (spec.dbm + dbmDelta).roundToInt().coerceIn(dbmRange.first, dbmRange.last)
         val effectiveDelta = liveDbm - spec.dbm
 
-        val baseRsrq = -10 + ((spec.dbm + 100) / 10).coerceIn(-4, 3)
+        val quality = spec.quality?.validated(spec.type)
+        val baseRsrq = quality?.rsrq ?: (-10 + ((spec.dbm + 100) / 10).coerceIn(-4, 3))
+        val rsrqRange = when {
+            quality?.rsrq == null -> -20..-3
+            spec.type == CellType.NR -> -43..20
+            else -> -34..3
+        }
         val rsrq = (
             baseRsrq +
                 0.35 * effectiveDelta +
                 1.6 * Noise.smooth(t, 5.1, seed, ch xor K2) +
                 0.9 * Noise.smooth(t, 29.3, seed, ch xor K3)
-            ).roundToInt().coerceIn(-20, -3)
+            ).roundToInt().coerceIn(rsrqRange)
 
         val baseSinr = if (spec.type == CellType.NR) {
             14 + ((spec.dbm + 95) / 3).coerceIn(-8, 12)
@@ -114,7 +149,7 @@ object RadioSignal {
             ).roundToInt().coerceIn(1, 15)
 
         val lteRssi = (
-            liveDbm + 27 + 1.5 * Noise.smooth(t, 4.7, seed, ch xor K7)
+            (quality?.rssi ?: (spec.dbm + 27)) + effectiveDelta + 1.5 * Noise.smooth(t, 4.7, seed, ch xor K7)
             ).roundToInt().coerceIn(-113, -51)
 
         return CellSignalSample(
@@ -124,6 +159,7 @@ object RadioSignal {
             sinr = sinr,
             cqi = cqi,
             level = cellLevel(spec.type, liveDbm),
+            timingAdvance = timingAdvance(spec, seed, atMs, ch),
         )
     }
 

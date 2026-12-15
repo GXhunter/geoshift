@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.geoshift.core.CellSignalSample
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.CellQuality
@@ -110,6 +111,21 @@ import app.geoshift.ui.components.SettingRow
 import app.geoshift.ui.components.StatusPill
 import app.geoshift.ui.components.StatusTone
 import app.geoshift.ui.theme.Success
+
+@Composable
+private fun rememberSignalTime(enabled: Boolean, lowPower: Boolean): androidx.compose.runtime.LongState {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val clock = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(lifecycle, enabled, lowPower) {
+        if (enabled) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                clock.longValue = SystemClock.elapsedRealtime()
+                delay(if (lowPower) 5000L else 1000L)
+            }
+        }
+    }
+    return clock
+}
 
 /** Shared page skeleton for the Wi-Fi and cell simulation screens. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -287,16 +303,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     val filtered = remember(wifiList, band) {
         wifiList.filter { band == "全部" || band == bandName(it.frequency) }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var sampleTime by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(lifecycle, r.wifiEnabled, primary != null, s.settings.lowPerformanceMode) {
-        if (r.wifiEnabled && primary != null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                sampleTime = SystemClock.elapsedRealtime()
-                delay(if (s.settings.lowPerformanceMode) 5000L else 1000L)
-            }
-        }
-    }
+    val sampleTime by rememberSignalTime(r.wifiEnabled && primary != null, s.settings.lowPerformanceMode)
 
     fun runWithWifiCheck(wifiCount: Int, action: () -> Unit) {
         vm.run<List<ConsistencyWarning>>(onDone = { warnings ->
@@ -512,6 +519,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var groupOpen by remember { mutableStateOf(false) }
     var showCellList by remember { mutableStateOf(false) }
     var pendingCellAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
+    val sampleTime by rememberSignalTime(r.cellEnabled && r.cells.isNotEmpty(), s.settings.lowPerformanceMode)
     val status = s.reports["phone"] ?: s.reports["callbacks"]
 
     fun runWithCellCheck(cells: List<CellSpec>, action: () -> Unit) {
@@ -557,7 +565,8 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            val metrics = cellMeasurements(serving.type, serving.registered, serving.bandwidthKhz, serving.timingAdvance, serving.quality)
+            val metrics = cellMeasurements(serving.type, serving.registered, serving.bandwidthKhz,
+                serving.timingAdvance, serving.quality, RadioSignal.cellSample(serving, r.noiseSeed, sampleTime))
             if (metrics.isNotEmpty()) Text(metrics.joinToString("  ·  "), Modifier.padding(horizontal = 20.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -582,7 +591,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
-                                        formatCellDetail(c),
+                                        formatCellDetail(c, if (r.cellEnabled) RadioSignal.cellSample(c, r.noiseSeed, sampleTime) else null),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -676,9 +685,9 @@ private fun formatCellSummary(c: CellSpec): String = buildList {
     }
 }.joinToString(" · ")
 
-private fun formatCellDetail(c: CellSpec): String =
+private fun formatCellDetail(c: CellSpec, live: CellSignalSample? = null): String =
     formatCellMetrics(c.type.name, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm,
-        registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)
+        registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality, live = live)
 
 private val CELL_FIELDS = listOf(
     Triple("mcc", "移动国家代码 MCC", "中国为460"),
