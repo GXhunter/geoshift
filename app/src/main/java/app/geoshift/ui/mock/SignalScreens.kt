@@ -80,9 +80,7 @@ import app.geoshift.data.RecordKind
 import app.geoshift.data.Record
 import app.geoshift.data.UserError
 import app.geoshift.data.Validate
-import app.geoshift.data.wifiModes
 import app.geoshift.data.modeLabel
-import app.geoshift.data.editedWifi
 import app.geoshift.data.cellGroup
 import app.geoshift.data.wifiGroup
 import app.geoshift.data.ScanRow
@@ -453,60 +451,6 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     }
 }
 
-@Composable
-private fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit, onSave: (String, ScannedWifi) -> Unit) {
-    var name by remember { mutableStateOf(initial.name) }
-    var ssid by remember { mutableStateOf(initial.ssid) }
-    var bssid by remember { mutableStateOf(initial.bssid) }
-    var frequency by remember { mutableStateOf(initial.scan?.frequency ?: 2437) }
-    var mode by remember { mutableStateOf(initial.scan?.radio?.modeLabel()) }
-    var rssi by remember { mutableStateOf((initial.scan?.rssi ?: -48).toString()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(ssid, { ssid = it }, label = { Text("SSID") }, placeholder = { Text("输入Wi-Fi名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(bssid, { bssid = it }, label = { Text("BSSID") }, placeholder = { Text("例如 aa:bb:cc:dd:ee:ff") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("频段 · $frequency MHz", style = MaterialTheme.typography.labelLarge)
-                val bands = listOf(2437, 5180) + listOfNotNull(initial.scan?.frequency?.takeIf { it >= 5925 })
-                val band = when { frequency >= 5925 -> 2; frequency >= 4900 -> 1; else -> 0 }
-                Segmented(listOf("2.4 GHz", "5 GHz", "6 GHz").take(bands.size), band) { index ->
-                    if (index != band) {
-                        val original = initial.scan?.frequency
-                        frequency = if (original != null && wifiModes(original) == wifiModes(bands[index])) original else bands[index]
-                        if (mode !in wifiModes(frequency)) mode = null
-                    }
-                }
-                Text("Wi-Fi 标准 · ${mode?.let { "802.11$it" } ?: "未指定"}", style = MaterialTheme.typography.labelLarge)
-                Column {
-                    (listOf<String?>(null) + wifiModes(frequency)).chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            row.forEach { value ->
-                                FilterChip(selected = mode == value, onClick = { mode = value },
-                                    modifier = Modifier.weight(1f), label = { Text(value ?: "默认") })
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(rssi, { rssi = it }, label = { Text("信号强度（dBm）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                try {
-                    val ap = editedWifi(initial.scan, ssid, bssid, frequency, mode, rssi.toIntOrNull() ?: 1)
-                    onSave(Validate.name(name.ifBlank { ssid }), ap)
-                } catch (e: UserError) { error = e.message }
-            }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
 // ---- Cell ---------------------------------------------------------------------------------------
 
 @Composable
@@ -783,7 +727,7 @@ private fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit,
 }
 
 /** Editor contents for a Wi-Fi preset. */
-private data class WifiDraft(val name: String = "", val ssid: String = "", val bssid: String = "", val scan: ScannedWifi? = null)
+internal data class WifiDraft(val name: String = "", val ssid: String = "", val bssid: String = "", val scan: ScannedWifi? = null)
 
 /** Editor contents for a cell preset, as text fields. */
 private data class CellDraft(
