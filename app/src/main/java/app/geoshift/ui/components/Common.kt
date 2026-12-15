@@ -159,7 +159,7 @@ fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary
 
 /** iOS-style switch: green capsule track, white knob. */
 @Composable
-fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true, modifier: Modifier = Modifier) {
+fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val p = palette
     val haptic = LocalHapticFeedback.current
     val track by animateColorAsState(if (checked) p.green else if (p.dark) Color(0xFF39393D) else Color(0xFFE3E3E8), label = "track")
@@ -262,7 +262,7 @@ fun SettingRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 132.dp))
         }
         when {
-            checked != null -> IosSwitch(checked, onCheckedChange, enabled, Modifier.padding(start = 10.dp))
+            checked != null -> IosSwitch(checked, onCheckedChange, Modifier.padding(start = 10.dp), enabled = enabled)
             onClick != null -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(start = 4.dp).size(22.dp))
         }
@@ -345,8 +345,8 @@ enum class StatusTone { Live, Info, Warn, Error, Muted }
 @Composable
 fun StatusPill(
     text: String,
-    tone: StatusTone = StatusTone.Muted,
     modifier: Modifier = Modifier,
+    tone: StatusTone = StatusTone.Muted,
     dot: Boolean = true,
 ) {
     val p = palette

@@ -127,6 +127,7 @@ fun MapScreen(
     vm: AppViewModel,
     contentPadding: PaddingValues,
     centerRequest: CenterRequest?,
+    onPractice: () -> Unit,
     onCenter: (CenterRequest) -> Unit,
     onOpenSetup: () -> Unit,
     onOpenAmapKey: () -> Unit = {},
@@ -597,6 +598,7 @@ fun MapScreen(
         // ---- Top: search bar (also adds waypoints while editing a route) ----
         if (batch == null) Column(Modifier.onSizeChanged { topOverlayHeight = it.height }.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()) {
             SearchBar(
+                onPractice = { focus.clearFocus(); onPractice() },
                 query = query,
                 searching = searching,
                 placeholder = if (editing) "搜索或点地图添加节点" else "搜索地点、地址或坐标",
@@ -755,7 +757,7 @@ fun MapScreen(
                 )
                 ToolGroup {
                     Box {
-                        MapTool(Icons.Rounded.Layers, "地图图层：${s.settings.mapSource.label}") { mapMenu = true }
+                        MapTool(Icons.Rounded.Layers, "地图图层：${s.settings.mapSource.label}", hint = "切换底图，不改变模拟位置") { mapMenu = true }
                         DropdownMenu(expanded = mapMenu, onDismissRequest = { mapMenu = false }) {
                             MapSource.entries.forEach { source ->
                                 DropdownMenuItem(
@@ -780,7 +782,7 @@ fun MapScreen(
                     }
                 }
                 if (batch == null) ToolGroup {
-                    MapTool(Icons.Rounded.Route, "路线编辑", active = editing) {
+                    MapTool(Icons.Rounded.Route, "路线编辑", hint = if (editing) "退出路线编辑" else "编辑路线，按顺序点地图添加节点", active = editing) {
                         if (!editing) {
                             beginRouteDraft(emptyList(), null, "")
                         } else {
@@ -788,7 +790,8 @@ fun MapScreen(
                         }
                     }
                     ToolDivider()
-                    MapTool(Icons.Rounded.MoreHoriz, if (toolsExpanded) "收起工具" else "采集点与摇杆", active = toolsExpanded || r.joystick) {
+                    MapTool(Icons.Rounded.MoreHoriz, if (toolsExpanded) "收起工具" else "采集点与摇杆",
+                        hint = if (toolsExpanded) "收起工具，不停止摇杆" else "展开历史采集点和摇杆工具", active = toolsExpanded || r.joystick) {
                         toolsExpanded = !toolsExpanded
                     }
                     if (toolsExpanded) {
@@ -805,7 +808,7 @@ fun MapScreen(
                             }
                         }
                         ToolDivider()
-                        MapTool(Icons.Rounded.SportsEsports, "摇杆", active = r.joystick) {
+                        MapTool(Icons.Rounded.SportsEsports, "摇杆", hint = if (r.joystick) "关闭悬浮摇杆" else "打开悬浮摇杆，推杆移动模拟位置", active = r.joystick) {
                             vm.run(if (r.joystick) "摇杆悬浮窗已关闭" else "摇杆服务已启动") { joystick(!r.joystick) }
                         }
                     }
@@ -820,12 +823,12 @@ fun MapScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ToolGroup {
-                    MapTool(Icons.Rounded.PinDrop, "回到模拟位置") {
+                    MapTool(Icons.Rounded.PinDrop, "回到模拟位置", hint = "将地图移回模拟点，不改变坐标") {
                         if (shownVirtual != null) onCenter(CenterRequest(shownVirtual))
                         else vm.toast("当前未设置模拟点")
                     }
                     ToolDivider()
-                    MapTool(Icons.Rounded.MyLocation, "真实位置") {
+                    MapTool(Icons.Rounded.MyLocation, "真实位置", hint = "查看真实位置，不会停止模拟") {
                         val cached = realPosition
                         if (r.enabled && cached != null) {
                             select(cached)

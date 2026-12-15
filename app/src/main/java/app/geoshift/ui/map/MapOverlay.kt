@@ -5,7 +5,13 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick as accessibilityClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -58,6 +64,7 @@ import app.geoshift.ui.theme.palette
 
 @Composable
 internal fun SearchBar(
+    onPractice: () -> Unit,
     query: String,
     searching: Boolean,
     placeholder: String = "搜索地点、地址或坐标",
@@ -92,8 +99,23 @@ internal fun SearchBar(
                 }
             }
         }
-        if (!searching && query.isEmpty()) ButtonGuide()
+        if (!searching && query.isEmpty()) ButtonGuide(onPractice = onPractice)
     }
+}
+
+@Composable
+private fun Modifier.toolClick(hint: String, onClick: () -> Unit): Modifier {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    return combinedClickable(
+        role = Role.Button,
+        onLongClickLabel = "查看按键说明",
+        onLongClick = { android.widget.Toast.makeText(context, hint, android.widget.Toast.LENGTH_SHORT).show() },
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+    )
 }
 
 /** Pill-shaped floating group holding one or more map tools. */
@@ -110,15 +132,21 @@ internal fun ToolDivider() =
 internal fun MapTool(
     icon: ImageVector,
     description: String,
+    hint: String = description,
     active: Boolean = false,
     repeatOnHold: Boolean = false,
-    iconModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val currentOnClick by rememberUpdatedState(onClick)
     val interactionModifier = if (repeatOnHold) {
-        Modifier.pointerInput(Unit) {
+        Modifier.semantics {
+            role = Role.Button
+            accessibilityClick {
+                currentOnClick()
+                true
+            }
+        }.pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -141,10 +169,7 @@ internal fun MapTool(
             }
         }
     } else {
-        Modifier.clickable {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            currentOnClick()
-        }
+        Modifier.toolClick(hint) { currentOnClick() }
     }
     Box(
         Modifier.size(48.dp).padding(3.dp).clip(CircleShape)
@@ -153,7 +178,7 @@ internal fun MapTool(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            icon, description, modifier = iconModifier.size(22.dp),
+            icon, description, modifier = Modifier.size(22.dp),
             tint = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -172,7 +197,6 @@ internal fun MapCompass(
     modifier: Modifier = Modifier,
     onClick: (deviceHeading: Float?) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val deviceHeading = if (lowPerformanceMode) null else rememberDeviceHeading(enabled = visible).value
     // Combine phone sensor azimuth (if available) with map rotation so the red needle points to North.
     val totalHeading = (deviceHeading?.toDouble() ?: 0.0) + bearing
@@ -244,13 +268,11 @@ internal fun MapCompass(
     }
 
     Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick(deviceHeading)
-        },
         shape = CircleShape,
         color = Color.Transparent,
-        modifier = modifier.size(48.dp).glass(CircleShape),
+        modifier = modifier.size(48.dp).glass(CircleShape).clip(CircleShape)
+            .semantics { contentDescription = "指南针" }
+            .toolClick("指南针 · 点按回正地图或查看朝向") { onClick(deviceHeading) },
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Box(

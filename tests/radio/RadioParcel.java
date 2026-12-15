@@ -13,10 +13,20 @@ public final class RadioParcel {
         "{\"wifiScan\":[{\"ssid\":\"Lab\",\"bssid\":\"02:33:44:55:66:77\",\"frequency\":5180,"
         + "\"radio\":{\"capabilities\":\"[RSN-SAE-CCMP][ESS]\",\"width\":2,\"center0\":5210,"
         + "\"standard\":6,\"responder80211mc\":true}}],\"cells\":["
-        + "{\"type\":\"LTE\",\"mcc\":\"460\",\"mnc\":\"11\",\"cid\":321,\"area\":75,\"pci\":82},"
-        + "{\"type\":\"NR\",\"mcc\":\"460\",\"mnc\":\"11\",\"cid\":5000000000,\"area\":83,\"pci\":123}]}";
+        + "{\"type\":\"LTE\",\"mcc\":\"460\",\"mnc\":\"11\",\"cid\":321,\"area\":75,\"pci\":82,\"channel\":38400,\"bandwidthKhz\":20000},"
+        + "{\"type\":\"NR\",\"mcc\":\"460\",\"mnc\":\"11\",\"cid\":5000000000,\"area\":83,\"pci\":123,\"channel\":640000,\"registered\":false}]}";
 
     public static void main(String[] args) throws Exception {
+        // app_process reports uncaught exceptions only to logcat. Preserve failures in CI output.
+        try {
+            checkRadio();
+        } catch (Throwable failure) {
+            failure.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+
+    private static void checkRadio() throws Exception {
         Class<?> cfg = Class.forName("app.geoshift.core.SimConfig");
         Class<?> fakes = Class.forName("app.geoshift.xposed.Fakes");
         Object codec = cfg.getField("Companion").get(null);
@@ -46,6 +56,12 @@ public final class RadioParcel {
             throw new AssertionError("LTE or NR identity changed");
         }
 
+        if (!((CellInfoLte) cells.get(0)).isRegistered() || ((CellInfoNr) cells.get(1)).isRegistered()
+                || lte.getEarfcn() != 38400 || lte.getBandwidth() != 20000
+                || !java.util.Arrays.equals(lte.getBands(), new int[] {39}) || nr.getNrarfcn() != 640000) {
+            throw new AssertionError("Serving/neighbor radio mismatch: " + cells);
+        }
+
         ServiceState state = new ServiceState();
         ServiceState.class.getMethod("setOperatorName", String.class, String.class, String.class)
             .invoke(state, "China Unicom", "Unicom", "46001");
@@ -56,6 +72,27 @@ public final class RadioParcel {
             throw new AssertionError("Inconsistent operator: " + copy.getOperatorNumeric()
                 + " " + copy.getOperatorAlphaLong());
         }
-        System.out.println("PASS: ScanResult parcel, LTE/NR identity and operator");
+        if (copy.getChannelNumber() != 38400 || copy.getDuplexMode() != ServiceState.DUPLEX_MODE_UNKNOWN
+                || !java.util.Arrays.equals(copy.getCellBandwidths(), new int[] {20000})) {
+            throw new AssertionError("Serving radio mismatch: " + copy);
+        }
+        // Duplex is derived only for a registered LTE data network, never from an empty state.
+        Class<?> builderClass = Class.forName("android.telephony.NetworkRegistrationInfo$Builder");
+        Object builder = builderClass.getConstructor().newInstance();
+        builderClass.getMethod("setDomain", int.class).invoke(builder, 2); // DOMAIN_PS
+        builderClass.getMethod("setTransportType", int.class).invoke(builder, 1); // WWAN
+        builderClass.getMethod("setRegistrationState", int.class).invoke(builder, 1); // HOME
+        builderClass.getMethod("setAccessNetworkTechnology", int.class).invoke(builder, 13); // LTE
+        builderClass.getMethod("setCellIdentity", android.telephony.CellIdentity.class).invoke(builder, lte);
+        Object registration = builderClass.getMethod("build").invoke(builder);
+        ServiceState.class.getMethod("addNetworkRegistrationInfo", registration.getClass())
+            .invoke(state, registration);
+        ServiceState attached = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg)
+            .invoke(fake, state, config);
+        if (attached.getChannelNumber() != 38400 || attached.getDuplexMode() != ServiceState.DUPLEX_MODE_TDD
+                || !java.util.Arrays.equals(attached.getCellBandwidths(), new int[] {20000})) {
+            throw new AssertionError("Registered LTE radio mismatch: " + attached);
+        }
+        System.out.println("PASS: Wi-Fi parcel, LTE serving band/width, NR neighbor, operator and duplex");
     }
 }

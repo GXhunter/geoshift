@@ -50,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Terrain
@@ -150,6 +151,7 @@ fun SettingsScreen(
     onOpenSetup: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onPractice: () -> Unit,
     onOpenAmapKey: () -> Unit = {},
 ) {
     val st = s.settings
@@ -193,6 +195,7 @@ fun SettingsScreen(
                         "摇杆" to "方向锁定 尺寸 透明度 贴边",
                         "采集与存储" to "移动 距离 自动采集 存储上限",
                         "数据管理" to "备份 恢复 导入 导出 清理 回收站 重置 默认",
+                        "新手教程" to "操作 按键 引导 练习 重新学习 定位",
                         "权限与模块" to "通知 悬浮窗 设置引导",
                         "高级设置" to "隐私 上报策略",
                         "诊断日志" to "错误 脱敏报告",
@@ -204,6 +207,7 @@ fun SettingsScreen(
                             SettingRow(name, detail, icon = Icons.Rounded.Tune, onClick = {
                                 when (name) {
                                     "采集与存储" -> capture = true
+                                    "新手教程" -> onPractice()
                                     "权限与模块" -> onOpenSetup()
                                     else -> category = name
                                 }
@@ -231,6 +235,9 @@ fun SettingsScreen(
                     }
                     SectionTitle("系统")
                     SettingGroup {
+                        SettingRow("新手教程", icon = Icons.Rounded.School,
+                            value = "练习定位", onClick = onPractice)
+                        RowDivider()
                         SettingRow("权限与模块", icon = Icons.Rounded.VerifiedUser,
                             value = if (s.caps.hookActive) "模块运行中" else "检查", onClick = onOpenSetup)
                         RowDivider()

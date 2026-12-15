@@ -102,6 +102,7 @@ import app.geoshift.ui.components.GeoshiftLogo
 import app.geoshift.core.Geo
 import app.geoshift.core.LatLon
 import app.geoshift.ui.history.HistoryScreen
+import app.geoshift.ui.map.PointTutorial
 import app.geoshift.ui.map.CenterRequest
 import app.geoshift.ui.map.MapScreen
 import app.geoshift.ui.map.RouteEndRequest
@@ -210,6 +211,7 @@ private fun Root(
     var onboarding by rememberSaveable { mutableStateOf(!s.settings.privacyAccepted) }
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
     var tab by rememberSaveable { mutableStateOf(Tab.MAP) }
+    var practice by rememberSaveable { mutableStateOf(false) }
     var historyTab by rememberSaveable { mutableIntStateOf(0) }
     var center by remember { mutableStateOf<CenterRequest?>(null) }
     var editRouteRequest by remember { mutableStateOf<SavedRoute?>(null) }
@@ -222,6 +224,7 @@ private fun Root(
     val shortcut by vm.shortcut.collectAsStateWithLifecycle()
     var confirmStop by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(shortcut) {
+        if (shortcut != null) practice = false
         when (shortcut) {
             "app.geoshift.map" -> { page = Page.MAIN; tab = Tab.MAP }
             "app.geoshift.history" -> { page = Page.MAIN; tab = Tab.HISTORY }
@@ -296,6 +299,7 @@ private fun Root(
                             onOpenSetup = openSetup,
                             onOpenAmapKey = openAmapKey,
                             visible = tab == Tab.MAP,
+                            onPractice = { practice = true },
                             editRouteRequest = editRouteRequest,
                             onEditRouteConsumed = { editRouteRequest = null },
                             routeEndRequest = routeEndRequest,
@@ -368,6 +372,7 @@ private fun Root(
                                     Tab.SETTINGS -> SettingsScreen(
                                         s, vm, padding, onOpenSetup = openSetup, onExport = onExport, onImport = onImport,
                                         onOpenAmapKey = openAmapKey,
+                                        onPractice = { tab = Tab.MAP; practice = true },
                                     )
                                     Tab.MAP -> Unit
                                 }
@@ -380,6 +385,13 @@ private fun Root(
                             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)),
                     )
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = nav + TAB_BAR_HEIGHT + 20.dp))
+                    if (tab == Tab.MAP && page == Page.MAIN && !confirmStop) {
+                        PointTutorial(
+                            practicing = practice,
+                            offer = !s.runtime.enabled && !s.runtime.joystick && !s.runtime.autoCapture,
+                            onPractice = { practice = it },
+                        )
+                    }
                     TabBar(tab, s.runtime.enabled, hazeState, lowPerformanceMode,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = nav + 8.dp)) { tab = it }
                 }

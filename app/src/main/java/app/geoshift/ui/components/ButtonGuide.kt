@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,10 +53,10 @@ private val instructions = with(Icons.Rounded) {
 }
 
 @Composable
-internal fun ButtonGuide(start: GuidePage = GuidePage.POINT) {
+internal fun ButtonGuide(start: GuidePage = GuidePage.POINT, onPractice: (() -> Unit)? = null) {
     var step by rememberSaveable { mutableIntStateOf(-1) }
     TextButton(onClick = { step = 0 }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-        Icon(Icons.Rounded.HelpOutline, null, Modifier.size(17.dp))
+        Icon(Icons.AutoMirrored.Rounded.HelpOutline, null, Modifier.size(17.dp))
         Spacer(Modifier.width(4.dp))
         Text("引导", maxLines = 1)
     }
@@ -70,6 +71,9 @@ internal fun ButtonGuide(start: GuidePage = GuidePage.POINT) {
                 Text("按键引导  ${step + 1} / ${pages.size}", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary)
                 Text(page.heading, style = MaterialTheme.typography.titleLarge)
+                if (page == GuidePage.POINT && onPractice != null) {
+                    TextButton(onClick = { step = -1; onPractice() }) { Text("动手练习定位") }
+                }
             }
         },
         text = {

@@ -93,7 +93,7 @@ import app.geoshift.ui.theme.Warning
 import kotlin.math.roundToInt
 
 @Composable
-internal fun BottomCard(animate: Boolean = true, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun BottomCard(modifier: Modifier = Modifier, animate: Boolean = true, content: @Composable () -> Unit) {
     Column(
         modifier.fillMaxWidth()
             .let { if (animate) it.animateContentSize() else it }
@@ -259,23 +259,7 @@ internal fun StatusCard(
                 }
                 Spacer(Modifier.width(10.dp))
             }
-            Surface(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggle()
-                },
-                shape = CircleShape, shadowElevation = 2.dp,
-                color = if (r.enabled) Danger else MaterialTheme.colorScheme.primary,
-                contentColor = Color.White, modifier = Modifier.size(54.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (r.enabled) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        if (r.enabled) "停止模拟" else "开始模拟",
-                        Modifier.size(30.dp),
-                    )
-                }
-            }
+            PointToggle(r.enabled, onToggle = onToggle)
         }
         if (r.enabled && !r.routeMode && r.positionSet) confirmation()
         if (expanded) {
@@ -359,15 +343,7 @@ internal fun PreviewCard(
         }
         Spacer(Modifier.size(14.dp))
         // One clear main action, then the secondary ones as equal labelled tiles.
-        Button(
-            onClick = if (running) onSetVirtual else onStart,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            shape = MaterialTheme.shapes.large,
-        ) {
-            Icon(if (running) Icons.Rounded.NearMe else Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (running) "移到这里" else "从这里开始模拟", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-        }
+        StartHereButton(running, onClick = if (running) onSetVirtual else onStart)
         Spacer(Modifier.size(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!running) ActionTile(Icons.Rounded.PinDrop, "设为模拟点", Modifier.weight(1f), onSetVirtual)
@@ -738,16 +714,57 @@ internal fun ConfirmPointRow(s: AppState, vm: app.geoshift.ui.AppViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(
-            enabled = !checking,
-            onClick = {
-                checking = true
-                vm.run<String>(
-                    onDone = { result = it; checking = false },
-                    onError = { result = "位置未确认，请重试"; checking = false },
-                ) { confirmPoint(target) }
-            },
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        ) { Text(if (checking) "确认中…" else "确认位置") }
+        ConfirmLocationButton(checking) {
+            checking = true
+            vm.run<String>(
+                onDone = { result = it; checking = false },
+                onError = { result = "位置未确认，请重试"; checking = false },
+            ) { confirmPoint(target) }
+        }
     }
+}
+
+@Composable
+internal fun PointToggle(running: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onToggle()
+        },
+        shape = CircleShape, shadowElevation = 2.dp,
+        color = if (running) Danger else MaterialTheme.colorScheme.primary,
+        contentColor = Color.White, modifier = modifier.size(54.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                if (running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                if (running) "停止模拟" else "开始模拟",
+                Modifier.size(30.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun StartHereButton(running: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Icon(if (running) Icons.Rounded.NearMe else Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (running) "移到这里" else "从这里开始模拟", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun ConfirmLocationButton(checking: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        modifier = modifier,
+        enabled = !checking,
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+    ) { Text(if (checking) "确认中…" else "确认位置") }
 }

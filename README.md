@@ -2,9 +2,17 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.10.6 正式版](https://github.com/languang666/geoshift/releases/download/v3.10.6/Geoshift-3.10.6.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.10.7 正式版](https://github.com/languang666/geoshift/releases/download/v3.10.7/Geoshift-3.10.7.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
 
-## 3.10.6 更新了什么？
+## 3.10.7 更新了什么？
+
+首次进入空闲地图时，点「开始练习」，跟着高亮按钮完成选点、开始、确认和停止。练习使用示例地点，不会改变定位，也不会中断正在运行的任务。
+
+可以随时退出或跳过。想再练一次，打开「设置 → 新手教程」或「地图 → 引导 → 动手练习定位」。
+
+长按指南针或地图两侧的工具可查看用途。长按 ＋ 或 − 仍可连续缩放，读屏用户也可以单击缩放按钮。
+
+## 常用功能
 
 ### 按键引导
 
@@ -24,9 +32,9 @@
 
 例如，LTE 频点 1850 对应 B3、1870 MHz、FDD，38400 对应 B39、1895 MHz、TDD。部分 NR 或 GSM 频点无法唯一确定频段或双工方式，页面只显示能确定的信息。
 
-**从 3.10.5 正式版升级**，覆盖安装主程序。使用 Xposed 模式的用户请重启手机，让系统和电话服务加载新版模块。
-
 ## 安装与升级
+
+**从 3.10.6 正式版升级**，覆盖安装主程序。使用 Xposed 模式的用户请重启手机，让系统和电话服务加载新版模块。
 
 主程序支持 Android 8.0 及以上的 64 位 ARM 设备（arm64-v8a）。请仅在获授权的设备和应用上测试。
 
@@ -37,7 +45,7 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.10.6 发布页](https://github.com/languang666/geoshift/releases/tag/v3.10.6)。本次只更新主程序，Motion 1.1.2 和 GeoProbe 无需重装。
+三个安装包都在 [3.10.7 发布页](https://github.com/languang666/geoshift/releases/tag/v3.10.7)。本次只更新主程序，Motion 1.1.2 和 GeoProbe 无需重装。
 
 - **从 3.10.x 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
