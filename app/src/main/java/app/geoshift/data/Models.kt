@@ -535,7 +535,7 @@ internal fun exitRouteModeRuntime(r: Runtime): Runtime = r.copy(
     routeElevationHash = "",
 )
 
-/** Atomically applies an environment's location, cells, Wi-Fi and GNSS reception profile and starts point simulation. */
+/** Starts point simulation at the capture site or a separately selected destination. */
 internal fun applyEnvironmentRuntime(
     current: Runtime,
     env: EnvironmentRecord,
@@ -543,12 +543,13 @@ internal fun applyEnvironmentRuntime(
     wifi: WifiSpec?,
     wifiScan: List<WifiSpec>,
     noiseSeed: Long,
+    target: LatLon? = null,
 ): Runtime = current.copy(
     enabled = true,
     paused = false,
     error = "",
     mode = SimMode.POINT,
-    position = env.position,
+    position = target ?: env.position,
     positionSet = true,
     anchor = null,
     speed = 0.0,
@@ -562,7 +563,7 @@ internal fun applyEnvironmentRuntime(
     wifiScan = wifiScan,
     wifiEnabled = wifiScan.isNotEmpty(),
     wifiPresetId = "",
-    environmentName = env.name,
+    environmentName = if (target == null) env.name else "借用 · ${env.name}",
     gnssProfile = env.gnss,
 )
 

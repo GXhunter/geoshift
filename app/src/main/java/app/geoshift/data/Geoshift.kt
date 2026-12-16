@@ -1257,22 +1257,29 @@ class Geoshift private constructor(context: Context) {
         checkEnvironmentConsistency(emptyList(), wifiCount, scanner.currentRadioState())
 
     /** Loads the location, cells, Wi-Fi and GNSS reception profile of a record and starts simulating together. */
-    fun applyEnvironment(id: String): String {
+    fun applyEnvironment(id: String, target: LatLon? = null): String {
         requireXposed("位置环境载入")
         ensureReady()
-        stopAutoCaptureForSimulation()
         val e = store.environments.find(id)
-        Validate.coordinate(e.position)
+        Validate.coordinate(target ?: e.position)
         val cells = buildSimCells(e.cells, Build.VERSION.SDK_INT)
         val wifiScan = buildSimWifiScan(e.wifi)
+        if (target != null && cells.isEmpty() && wifiScan.isEmpty() && e.gnss == null)
+            fail("这条记录没有可借用的环境信息。")
+        stopAutoCaptureForSimulation()
         val wifi = primaryWifi(wifiScan)
         val nextSeed = SecureRandom().nextLong()
         store.updateRuntime {
             _joystickGeneration.value++
-            applyEnvironmentRuntime(it, e, cells, wifi, wifiScan, nextSeed)
+            applyEnvironmentRuntime(it, e, cells, wifi, wifiScan, nextSeed, target)
         }
         SimulationService.start(app)
         val gnssNote = e.gnss?.let { " · 卫星 ${it.scene.label}" }.orEmpty()
+        if (target != null) {
+            val message = "已在选中位置借用「${e.name}」· 基站 ${cells.size} 个 · Wi-Fi ${wifiScan.size} 个$gnssNote"
+            store.log(message)
+            return message
+        }
         store.log("已载入并开始模拟环境：${e.name}（基站 ${cells.size} 个 · Wi-Fi ${wifiScan.size} 个$gnssNote）")
         return "已开始模拟环境「${e.name}」· 基站 ${cells.size} 个 · Wi-Fi ${if (wifiScan.isNotEmpty()) "${wifiScan.size} 个热点" else "未采集"}$gnssNote"
     }

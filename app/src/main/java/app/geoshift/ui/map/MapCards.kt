@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PinDrop
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -309,6 +310,7 @@ internal fun PreviewCard(
     animate: Boolean = true,
     onClose: () -> Unit,
     onSetVirtual: () -> Unit,
+    onBorrow: () -> Unit,
     onStart: () -> Unit,
     onRouteTo: () -> Unit,
     onSave: () -> Unit,
@@ -347,7 +349,8 @@ internal fun PreviewCard(
         Spacer(Modifier.size(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!running) ActionTile(Icons.Rounded.PinDrop, "设为模拟点", Modifier.weight(1f), onSetVirtual)
-            ActionTile(Icons.Rounded.Directions, "路线到这里", Modifier.weight(1f), onRouteTo)
+            ActionTile(Icons.Rounded.Radar, "借用环境", Modifier.weight(1f), onBorrow)
+            ActionTile(Icons.Rounded.Directions, "规划路线", Modifier.weight(1f), onRouteTo)
             ActionTile(Icons.Rounded.BookmarkAdd, "收藏", Modifier.weight(1f), onSave)
         }
     }

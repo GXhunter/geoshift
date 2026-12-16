@@ -121,6 +121,8 @@ import kotlin.math.pow
 /** A favourite location to use as the end of a new route draft starting at the simulated position. */
 data class RouteEndRequest(val start: LatLon, val end: LatLon)
 
+private data class EnvironmentRequest(val id: String, val target: LatLon?, val warnings: List<ConsistencyWarning>)
+
 @Composable
 fun MapScreen(
     s: AppState,
@@ -148,7 +150,8 @@ fun MapScreen(
     var deleting by remember { mutableStateOf(false) }
     var selectedEnvId by remember { mutableStateOf<String?>(null) }
     var envDetail by remember { mutableStateOf<String?>(null) }
-    var pendingEnvApply by remember { mutableStateOf<Pair<String, List<ConsistencyWarning>>?>(null) }
+    var pendingEnvApply by remember { mutableStateOf<EnvironmentRequest?>(null) }
+    var borrowAt by remember { mutableStateOf<LatLon?>(null) }
     var preset by remember { mutableStateOf("") }
     var addressRequest by remember { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -483,13 +486,18 @@ fun MapScreen(
         focus.clearFocus()
     }
 
-    fun applyEnvWithCheck(envId: String) {
+    fun loadEnvironment(request: EnvironmentRequest) {
+        vm.run<String>(onDone = { msg ->
+            if (selectedEnvId == request.id) selectedEnvId = null
+            if (selected == request.target) selected = null
+            vm.toast(msg)
+        }) { applyEnvironment(request.id, request.target) }
+    }
+
+    fun applyEnvWithCheck(envId: String, target: LatLon? = null) {
         vm.run<List<ConsistencyWarning>>(onDone = { warnings ->
-            if (warnings.isEmpty()) {
-                vm.run<String>(onDone = { msg -> selectedEnvId = null; vm.toast(msg) }) { applyEnvironment(envId) }
-            } else {
-                pendingEnvApply = envId to warnings
-            }
+            val request = EnvironmentRequest(envId, target, warnings)
+            if (warnings.isEmpty()) loadEnvironment(request) else pendingEnvApply = request
         }) { checkEnvironmentConsistency(envId) }
     }
 
@@ -1020,6 +1028,10 @@ fun MapScreen(
                     running = r.enabled,
                     animate = !lowPerformanceMode,
                     onClose = { selected = null },
+                    onBorrow = {
+                        if (s.settings.xposed) borrowAt = sel
+                        else vm.toast("借用环境需要在设置中切换到 Xposed 模式。")
+                    },
                     onSetVirtual = {
                         vm.run(if (r.enabled) "已移到这里" else "已设为模拟点，点开始即从这里模拟", onDone = { _: Unit -> selected = null }) { setLocation(sel) }
                     },
@@ -1230,13 +1242,19 @@ fun MapScreen(
             confirmButton = { TextButton(onClick = { envDetail = null }) { Text("关闭") } },
         )
     }
-    pendingEnvApply?.let { (envId, warnings) ->
+    borrowAt?.let { target ->
+        BorrowEnvironmentDialog(target, s.environments, r.enabled,
+            onDismiss = { borrowAt = null },
+            onApply = { id -> borrowAt = null; applyEnvWithCheck(id, target) },
+        )
+    }
+    pendingEnvApply?.let { request ->
         ConsistencyWarningDialog(
-            warnings = warnings,
+            warnings = request.warnings,
             onDismiss = { pendingEnvApply = null },
             onContinue = {
                 pendingEnvApply = null
-                vm.run<String>(onDone = { msg -> selectedEnvId = null; vm.toast(msg) }) { applyEnvironment(envId) }
+                loadEnvironment(request)
             },
         )
     }
