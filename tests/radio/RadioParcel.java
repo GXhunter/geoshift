@@ -78,6 +78,10 @@ public final class RadioParcel {
             android.os.Bundle legacy = (android.os.Bundle) location.invoke(fake, single, android.os.Bundle.class);
             android.telephony.gsm.GsmCellLocation gsm = (android.telephony.gsm.GsmCellLocation)
                 location.invoke(fake, single, android.telephony.CellLocation.class);
+            android.telephony.CellIdentity binder = (android.telephony.CellIdentity)
+                location.invoke(fake, single, android.telephony.CellIdentity.class);
+            Object converted = binder.getClass().getMethod("asCellLocation").invoke(binder);
+            if (!gsm.equals(converted)) throw new AssertionError(rat + " Binder mismatch: " + converted + " " + gsm);
             if (legacy.getInt("lac", -1) != 75 || legacy.getInt("cid", -2) != (rat.equals("NR") ? -1 : 321)
                     || !legacy.containsKey("psc") || legacy.getInt("psc") != gsm.getPsc()
                     || (rat.equals("WCDMA") && gsm.getPsc() != 82)) {
@@ -144,6 +148,36 @@ public final class RadioParcel {
                 || !java.util.Arrays.equals(attached.getCellBandwidths(), new int[] {20000})) {
             throw new AssertionError("Registered LTE radio mismatch: " + attached);
         }
-        System.out.println("PASS: Wi-Fi parcel, LTE serving band/width, NR neighbor, operator and duplex");
+        // A location-redacted WWAN registration can still report the original radio technology.
+        builderClass.getMethod("setCellIdentity", android.telephony.CellIdentity.class).invoke(builder, (Object) null);
+        ServiceState redacted = new ServiceState();
+        ServiceState.class.getMethod("addNetworkRegistrationInfo", registration.getClass())
+            .invoke(redacted, builderClass.getMethod("build").invoke(builder));
+        Object wcdma = decode.invoke(codec, "{\"cells\":[{\"type\":\"WCDMA\",\"area\":75,\"cid\":321,\"pci\":82}]}");
+        ServiceState aligned = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg)
+            .invoke(fake, redacted, wcdma);
+        java.lang.reflect.Method getReg = ServiceState.class.getMethod("getNetworkRegistrationInfo", int.class, int.class);
+        Object result = getReg.invoke(aligned, 2, 1);
+        if (!Integer.valueOf(3).equals(result.getClass().getMethod("getAccessNetworkTechnology").invoke(result))
+                || result.getClass().getMethod("getCellIdentity").invoke(result) != null)
+            throw new AssertionError("Redacted WWAN still reports LTE or gained identity: " + result);
+        ServiceState visible = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg)
+            .invoke(fake, state, wcdma);
+        Object visibleReg = getReg.invoke(visible, 2, 1);
+        Object identity = visibleReg.getClass().getMethod("getCellIdentity").invoke(visibleReg);
+        if (!Integer.valueOf(3).equals(visibleReg.getClass().getMethod("getAccessNetworkTechnology").invoke(visibleReg))
+                || !(identity instanceof android.telephony.CellIdentityWcdma)
+                || !identity.equals(location.invoke(fake, wcdma, android.telephony.CellIdentity.class)))
+            throw new AssertionError("WCDMA service and location mismatch: " + visibleReg);
+        android.telephony.CellIdentityWcdma w = (android.telephony.CellIdentityWcdma) identity;
+        if (w.getLac() != 75 || w.getCid() != 321 || w.getPsc() != 82)
+            throw new AssertionError("Lost WCDMA LAC/CID/PSC: " + w);
+        List<?> pair = (List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, dual);
+        if (!(pair.get(0) instanceof CellInfoLte) || !(pair.get(1) instanceof CellInfoNr)
+                || ((CellInfoLte) pair.get(0)).getCellConnectionStatus() != 1
+                || ((CellInfoNr) pair.get(1)).getCellConnectionStatus() != 2
+                || !((CellInfoLte) pair.get(0)).getCellIdentity().equals(location.invoke(fake, dual, android.telephony.CellIdentity.class)))
+            throw new AssertionError("Inconsistent NSA primary/secondary: " + pair);
+        System.out.println("PASS: Wi-Fi parcel, LTE serving band/width, NR neighbor, operator, duplex, legacy location, WWAN and NSA roles");
     }
 }

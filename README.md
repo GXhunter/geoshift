@@ -2,13 +2,13 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.10.8 正式版](https://github.com/languang666/geoshift/releases/download/v3.10.8/Geoshift-3.10.8.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.10.9 正式版](https://github.com/languang666/geoshift/releases/download/v3.10.9/Geoshift-3.10.9.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
 
-## 3.10.8 更新了什么？
+## 3.10.9 更新了什么？
 
-- **Wi-Fi**　添加 Wi-Fi 时，SSID 留空即可保存隐藏网络。手动信号基准默认 -48 dBm，范围为 -100 至 -20 dBm。2.4 GHz 的 10–13 信道会提示优先使用 20 MHz，仍可选择 40 MHz。
-- **加密与漫游**　切换到 Wi-Fi 4 会将 WPA3 改为 WPA2。选择 Wi-Fi 6 后，可分别设置 802.11k 邻居报告和 802.11v BSS 转换。两个开关只影响扫描结果中的能力标记。
-- **基站**　修复部分旧版基站接口返回空数据的问题。没有主小区时，不再生成空的 LTE 身份，也不会把邻区当作主小区。
+- **旧版基站接口**　回放 WCDMA 主小区时，旧接口可以直接读取已保存的 LAC、CID 和 PSC，减少部分设备上字段缺失的情况。
+- **多显示的 LTE**　修复部分网络注册记录缺少小区信息时，切换到其他制式后仍显示 LTE 的问题。
+- **4G 和 5G 双连接**　同一运营商的 LTE 和 NR 同时注册时，基站列表、网络状态和旧接口统一使用可确定的 LTE 主小区，并将 NR 标为辅助小区。
 
 ## 常用功能
 
@@ -40,11 +40,11 @@
 
 旧接口能显示的字段取决于制式。WCDMA 可返回 PSC，LTE 的 PSC 可能为 0。纯 5G NR 的旧接口 CID 可能为 -1，完整 NCI 请在新版基站接口中查看。
 
-如果同一运营商同时有已注册的 NR 和 LTE 小区，旧接口会优先使用能唯一确定的 LTE 锚点，不会新增小区。
+同一运营商的 LTE 和 NR 同时注册时，如果能确定唯一的 LTE 主小区，新旧接口都会优先使用它。此时列表中的 LTE 来自已保存的基站记录。
 
 ## 安装与升级
 
-**从 3.10.7 正式版升级**，覆盖安装主程序。使用 Xposed 模式的用户请重启手机，让系统和电话服务加载新版模块。
+**从 3.10.8 正式版升级**，覆盖安装主程序。使用 Xposed 模式的用户请重启手机，让系统和电话服务加载新版模块。
 
 主程序支持 Android 8.0 及以上的 64 位 ARM 设备（arm64-v8a）。请仅在获授权的设备和应用上测试。
 
@@ -55,7 +55,7 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.10.8 发布页](https://github.com/languang666/geoshift/releases/tag/v3.10.8)。本次只更新主程序，Motion 1.1.2 和 GeoProbe 无需重装。
+三个安装包都在 [3.10.9 发布页](https://github.com/languang666/geoshift/releases/tag/v3.10.9)。本次只更新主程序，Motion 1.1.2 和 GeoProbe 无需重装。
 
 - **从 3.10.x 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
