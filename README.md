@@ -2,7 +2,14 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.11.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.11.0/Geoshift-3.11.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.12.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.12.0/Geoshift-3.12.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+
+## 3.12.0 更新了什么？
+
+- 在「设置 → 地图与外观」切换流光、森屿、暮霞、星夜。每套主题都能独立搭配浅色、深色或跟随系统。
+- 控制台卡片、底栏图标、地图控件和路线配色随主题变化。
+- 低性能模式保留主题色，关闭装饰图案、渐变和浮动阴影。退出后恢复原有外观设置。
+- 导出设置时会保存主题。导入没有主题信息的旧备份时，保留当前选择。
 
 ## 3.11.0 更新了什么？
 
@@ -59,7 +66,7 @@
 
 ## 安装与升级
 
-**从 3.10.10 正式版升级**，覆盖安装主程序。使用 Xposed 模式的用户请重启手机，让系统和电话服务加载新版模块。
+**从 3.11.0 正式版升级**，覆盖安装主程序。使用 Xposed 模式的用户请重启手机，让系统和电话服务加载新版模块。
 
 主程序支持 Android 8.0 及以上的 64 位 ARM 设备（arm64-v8a）。请仅在获授权的设备和应用上测试。
 
@@ -70,9 +77,9 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.11.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.11.0)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
+三个安装包都在 [3.12.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.12.0)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
 
-- **从 3.10.x 升级**，直接覆盖安装官方正式版，保留已有记录。
+- **从 3.10.x 或 3.11.0 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
 - **从 2.x 升级**，先在旧版导出备份，升级后进入「设置 → 备份与数据管理」导入。
 

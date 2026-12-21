@@ -16,16 +16,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.geoshift.data.ThemeMode
+import app.geoshift.data.VisualStyle
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.lerp
 
 /*
  * Geoshift design theme — see DESIGN.md at the repo root.
- * Colours: periwinkle brand + mint "simulating" green (matches the launcher icon).
+ * Four visual styles share typography, status colours and the same interaction model.
  * Structure (after Uber's map-first system): pill-shaped controls, flat hairline cards,
  * solid floating surfaces with a short shadow only for things that sit on the map.
  */
 
 /** Tint colours (Fresh & Energetic palette, light / dark variants picked by [Palette]). */
-class Palette(
+data class Palette(
     val blue: Color, val green: Color, val red: Color, val orange: Color, val yellow: Color,
     val teal: Color, val indigo: Color, val purple: Color, val pink: Color, val gray: Color,
     /** Hairline separators inside grouped lists. */
@@ -36,6 +39,10 @@ class Palette(
     val glass: Color,
     val glassEdge: Color,
     val dark: Boolean,
+    val style: VisualStyle = VisualStyle.AURORA,
+    val lowPower: Boolean = false,
+    val accent: Color = indigo,
+    val radius: Int = 20,
 )
 
 private val LightPalette = Palette(
@@ -120,13 +127,13 @@ private val Dark = darkColorScheme(
     error = DarkPalette.red,
 )
 
-/** Interactive elements are pills (CircleShape); cards 18, bottom sheets 24 (DESIGN.md §3). */
-private val AppShapes = Shapes(
+/** Scale corners consistently across cards, inputs and sheets. */
+private fun appShapes(radius: Int) = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    medium = RoundedCornerShape((radius * .7f).dp),
+    large = RoundedCornerShape(radius.dp),
+    extraLarge = RoundedCornerShape((radius + 7).dp),
 )
 
 /** Compact page titles, readable body text and tabular metrics. */
@@ -157,11 +164,52 @@ fun isDark(theme: ThemeMode): Boolean = when (theme) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
 }
 
+internal data class StyleColors(
+    val primary: Color, val accent: Color, val backdrop: Color, val panel: Color, val radius: Int,
+)
+
+internal fun VisualStyle.colors(dark: Boolean): StyleColors = when (this) {
+    VisualStyle.AURORA -> if (dark) StyleColors(Color(0xFF81BAFF), Color(0xFFBAA3FF), Color(0xFF0B1020), Color(0xFF171F34), 20)
+        else StyleColors(Color(0xFF0062DA), Color(0xFF7042DD), Color(0xFFF1F4FC), Color.White, 20)
+    VisualStyle.FOREST -> if (dark) StyleColors(Color(0xFF63E7BD), Color(0xFFA8D77E), Color(0xFF071915), Color(0xFF122C25), 25)
+        else StyleColors(Color(0xFF00755D), Color(0xFF197549), Color(0xFFEDF6F0), Color(0xFFFCFFFB), 25)
+    VisualStyle.SUNSET -> if (dark) StyleColors(Color(0xFFFFA579), Color(0xFFFF8BAC), Color(0xFF211115), Color(0xFF361F25), 17)
+        else StyleColors(Color(0xFFBC4225), Color(0xFFBD235E), Color(0xFFFFF2EB), Color(0xFFFFFDFC), 17)
+    VisualStyle.ORBIT -> if (dark) StyleColors(Color(0xFFBF9AFF), Color(0xFF75E6FF), Color(0xFF090916), Color(0xFF19182A), 12)
+        else StyleColors(Color(0xFF6A37C6), Color(0xFF006D94), Color(0xFFF2F0FA), Color(0xFFFEFDFF), 12)
+}
+
 @Composable
-fun GeoshiftTheme(theme: ThemeMode, content: @Composable () -> Unit) {
+fun GeoshiftTheme(theme: ThemeMode, style: VisualStyle, lowPower: Boolean, content: @Composable () -> Unit) {
     val dark = isDark(theme)
-    CompositionLocalProvider(LocalPalette provides if (dark) DarkPalette else LightPalette) {
-        MaterialTheme(colorScheme = if (dark) Dark else Light, shapes = AppShapes, typography = AppType, content = content)
+    val colors = remember(style, dark) { style.colors(dark) }
+    val scheme = remember(colors, dark) {
+        val base = if (dark) Dark else Light
+        val surface = colors.panel
+        fun wash(amount: Float) = lerp(surface, colors.primary, amount)
+        base.copy(
+            primary = colors.primary, surfaceTint = colors.primary, secondary = colors.accent,
+            onSecondary = if (dark) Color.Black else Color.White,
+            primaryContainer = wash(if (dark) .19f else .11f),
+            onPrimaryContainer = lerp(colors.primary, base.onSurface, .28f),
+            background = colors.backdrop, surface = surface, surfaceContainerLowest = surface,
+            surfaceContainerLow = surface, surfaceContainer = wash(.035f), surfaceVariant = wash(.06f),
+            secondaryContainer = wash(.09f), surfaceContainerHigh = wash(.085f),
+            surfaceContainerHighest = wash(.14f), outlineVariant = wash(if (dark) .19f else .13f),
+            inversePrimary = style.colors(!dark).primary,
+        )
+    }
+    val p = remember(style, dark, lowPower) {
+        (if (dark) DarkPalette else LightPalette).copy(
+            style = style, lowPower = lowPower, radius = colors.radius, blue = colors.primary,
+            accent = colors.accent, glass = colors.panel, separator = scheme.outlineVariant,
+            fill = colors.primary.copy(alpha = if (dark) .13f else .07f),
+            glassEdge = colors.primary.copy(alpha = if (dark) .26f else .15f),
+        )
+    }
+    val shapes = remember(colors.radius) { appShapes(colors.radius) }
+    CompositionLocalProvider(LocalPalette provides p) {
+        MaterialTheme(colorScheme = scheme, shapes = shapes, typography = AppType, content = content)
     }
 }
 

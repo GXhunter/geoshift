@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import app.geoshift.ui.theme.palette
+import app.geoshift.data.VisualStyle
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -128,7 +131,7 @@ fun PageHeader(title: String, subtitle: String? = null, actions: @Composable Row
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(title, style = MaterialTheme.typography.headlineLarge)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         actions()
@@ -149,11 +152,40 @@ fun SectionFooter(text: String, modifier: Modifier = Modifier) {
         modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp))
 }
 
-/** Solid rounded-square icon tile with a white glyph, as in iOS Settings. */
+/** Assign colour by function, independent of list order or translated labels. */
 @Composable
-fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary, size: Int = 30) {
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.24f).dp)).background(tint.copy(alpha = 0.11f)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size((size * 0.66f).dp))
+private fun iconColor(icon: ImageVector): Color {
+    val p = palette
+    return when (icon.name.substringAfterLast('.')) {
+        "LocationOn", "MyLocation", "Tune", "Build" -> p.blue
+        "Radar", "Wifi", "Download", "CloudDownload" -> if (p.style == VisualStyle.SUNSET) Color(0xFFCE3664) else Color(0xFF087FC4)
+        "CellTower", "Layers", "BatterySaver", "Route" -> Color(0xFF0A916B)
+        "SportsEsports", "Timer", "Key", "School" -> Color(0xFFE36A27)
+        "Palette", "SatelliteAlt", "BlurOn" -> if (p.style == VisualStyle.FOREST) p.accent else Color(0xFF8551D7)
+        "VerifiedUser", "Vibration", "Favorite" -> Color(0xFFD43F6D)
+        "ContentCopy", "Settings" -> Color(0xFF65758E)
+        else -> p.blue
+    }
+}
+
+@Composable
+fun IconBadge(icon: ImageVector, tint: Color = iconColor(icon), size: Int = 30) {
+    val p = palette
+    val shape = when (p.style) {
+        VisualStyle.FOREST -> CircleShape
+        VisualStyle.ORBIT -> RoundedCornerShape(6.dp)
+        else -> RoundedCornerShape((size * .27f).dp)
+    }
+    val subtle = p.style == VisualStyle.ORBIT || p.style == VisualStyle.FOREST
+    val ink = if (p.dark) lerp(tint, Color.White, .38f) else lerp(tint, Color.Black, .17f)
+    val base = Modifier.size(size.dp).clip(shape)
+    val tile = when {
+        subtle -> base.background(tint.copy(alpha = if (p.dark) .23f else .12f))
+        p.lowPower -> base.background(lerp(tint, Color.Black, .12f))
+        else -> base.background(Brush.verticalGradient(listOf(lerp(tint, Color.White, .16f), lerp(tint, Color.Black, .13f))))
+    }
+    Box(tile, contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = if (subtle) ink else Color.White, modifier = Modifier.size((size * .66f).dp))
     }
 }
 
@@ -162,10 +194,14 @@ fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary
 fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val p = palette
     val haptic = LocalHapticFeedback.current
-    val track by animateColorAsState(if (checked) p.green else if (p.dark) Color(0xFF39393D) else Color(0xFFE3E3E8), label = "track")
-    val offset by animateDpAsState(if (checked) 20.dp else 0.dp, label = "knob")
+    val active = if (p.style == VisualStyle.AURORA) Color(0xFF19B35E) else if (p.dark) lerp(p.blue, Color.Black, .26f) else p.blue
+    val target = if (checked) active else if (p.dark) Color(0xFF484853) else Color(0xFFDCDDE4)
+    val track = if (p.lowPower) target else animateColorAsState(target, label = "track").value
+    val knob = if (checked) 20.dp else 0.dp
+    val offset = if (p.lowPower) knob else animateDpAsState(knob, label = "knob").value
+    val switchShape = if (p.style == VisualStyle.ORBIT) RoundedCornerShape(10.dp) else CircleShape
     Box(
-        modifier.size(51.dp, 31.dp).clip(CircleShape).background(track)
+        modifier.size(51.dp, 31.dp).clip(switchShape).background(track)
             .let {
                 if (onCheckedChange != null && enabled) {
                     it.toggleable(checked, onValueChange = { next ->
@@ -176,7 +212,7 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
             }
             .alpha(if (enabled) 1f else 0.5f).padding(2.dp),
     ) {
-        Box(Modifier.offset { IntOffset(offset.roundToPx(), 0) }.size(27.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
+        Box(Modifier.offset { IntOffset(offset.roundToPx(), 0) }.size(27.dp).let { if (p.lowPower) it else it.shadow(2.dp, switchShape) }.clip(switchShape).background(Color.White))
     }
 }
 
@@ -192,10 +228,11 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            val bg by animateColorAsState(if (on) activeBg else Color.Transparent, label = "seg")
+            val target = if (on) activeBg else Color.Transparent
+            val bg = if (p.lowPower) target else animateColorAsState(target, label = "seg").value
             Box(
                 Modifier.weight(1f).fillMaxHeight()
-                    .let { if (on) it.shadow(1.5.dp, CircleShape) else it }
+                    .let { if (on && !p.lowPower) it.shadow(1.5.dp, CircleShape) else it }
                     .clip(CircleShape)
                     .background(bg)
                     .clickable {
@@ -222,7 +259,7 @@ fun Modifier.glass(shape: Shape, fill: Color, edge: Color, elevation: Dp = 4.dp)
 @Composable
 fun Modifier.glass(shape: Shape = CircleShape, elevation: Dp = 4.dp): Modifier {
     val p = palette
-    return glass(shape, p.glass, p.glassEdge, elevation)
+    return glass(shape, p.glass, p.glassEdge, if (p.lowPower) 0.dp else elevation)
 }
 
 /** Settings-style row: icon tile, title, subtitle, and a trailing value / chevron / switch. */
@@ -249,7 +286,7 @@ fun SettingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Box(Modifier.alpha(if (enabled) 1f else 0.45f)) { IconBadge(icon, tint ?: palette.blue, size = 28) }
+            Box(Modifier.alpha(if (enabled) 1f else 0.45f)) { IconBadge(icon, tint ?: iconColor(icon), size = 29) }
             Spacer(Modifier.width(11.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -302,38 +339,67 @@ fun ToggleTile(
     hasSubpage: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val accent = palette.green
+    val p = palette
+    val accent = p.green
     val shape = MaterialTheme.shapes.large
     val haptic = LocalHapticFeedback.current
+    val tint = iconColor(icon)
+    val surface = MaterialTheme.colorScheme.surface
+    val fill = when {
+        on -> lerp(surface, accent, if (p.dark) .16f else .09f)
+        p.style == VisualStyle.SUNSET -> lerp(surface, tint, .065f)
+        else -> surface
+    }
+    val stacked = p.style == VisualStyle.SUNSET
     Surface(
         modifier = modifier.clip(shape).clickable(enabled = enabled) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
         shape = shape,
-        border = BorderStroke(0.6.dp, if (on) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(.7.dp, if (on) accent.copy(alpha = .4f) else p.separator),
+        color = fill,
     ) {
-        Row(Modifier.padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(31.dp).clip(CircleShape).background(if (on) accent.copy(alpha = .12f) else palette.fill),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, null, Modifier.size(19.dp),
-                    tint = when {
-                        on -> accent
-                        enabled -> palette.blue
-                        else -> MaterialTheme.colorScheme.outline
-                    })
+        val label: @Composable () -> Unit = {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(state, style = MaterialTheme.typography.bodySmall, maxLines = if (icon.name.endsWith(".SatelliteAlt")) 2 else 1,
+                overflow = TextOverflow.Ellipsis, color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val indicator: @Composable () -> Unit = {
+            if (hasSubpage) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            else if (on) Box(Modifier.size(8.dp).background(accent, CircleShape))
+        }
+        if (p.style == VisualStyle.FOREST) {
+            Column(Modifier.padding(13.dp, 11.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(icon, tint, 28)
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    indicator()
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(state, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(state, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (stacked) {
+            Column(Modifier.padding(14.dp, 10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconBadge(icon, tint)
+                    indicator()
+                }
+                Spacer(Modifier.height(6.dp))
+                label()
             }
-            if (hasSubpage) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
+        } else {
+            Row(Modifier.padding(11.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(icon, tint, 32)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) { label() }
+                indicator()
+            }
         }
     }
 }

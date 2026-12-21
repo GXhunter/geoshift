@@ -54,6 +54,10 @@ enum class RoadProfile(val label: String, val road: Boolean, val osrm: String) {
     }
 }
 
+enum class VisualStyle(val label: String) {
+    AURORA("流光"), FOREST("森屿"), SUNSET("暮霞"), ORBIT("星夜"),
+}
+
 enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 @Serializable
@@ -84,6 +88,7 @@ data class Settings(
     val onlySelected: Boolean = false,
     val packages: List<String> = emptyList(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val visualStyle: VisualStyle = VisualStyle.AURORA,
     val haptics: Boolean = true,
     val mapSource: MapSource = MapSource.AMAP,
     val roadProfile: RoadProfile = RoadProfile.STRAIGHT,

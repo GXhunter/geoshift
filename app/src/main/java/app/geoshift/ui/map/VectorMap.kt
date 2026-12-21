@@ -1,5 +1,6 @@
 package app.geoshift.ui.map
 
+import androidx.compose.ui.graphics.toArgb
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -216,6 +217,8 @@ fun VectorMap(
             }
         }
     }
+    val tint = palette.blue.toArgb()
+    LaunchedEffect(layers, tint) { layers.routeTint(tint) }
     LaunchedEffect(route, routeEditing, anchors, layers) { layers.route(route, routeEditing, anchors) }
     LaunchedEffect(environments, selectedEnvironmentIds, layers) { layers.environments(environments, selectedEnvironmentIds) }
     AndroidView(factory = { view }, modifier = modifier) {
@@ -535,6 +538,15 @@ private class VectorLayers(
         if (animate) m.animateCamera(update, 500) else m.moveCamera(update)
     }
 
+    private var lineTint = 0xFF0062DA.toInt()
+
+    fun routeTint(color: Int) {
+        lineTint = color
+        if (destroyed) return
+        style?.getLayerAs<LineLayer>("gs-route")?.setProperties(PropertyFactory.lineColor(color))
+        style?.getLayerAs<CircleLayer>("gs-vertices")?.setProperties(PropertyFactory.circleStrokeColor(color))
+    }
+
     fun route(points: List<LatLon>, editing: Boolean, anchors: List<LatLon>) {
         routePoints = points
         this.editing = editing
@@ -575,11 +587,11 @@ private class VectorLayers(
             PropertyFactory.lineColor("#FFFFFF"), PropertyFactory.lineWidth(8f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
         addLine(LineLayer("gs-route", SRC_ROUTE).withProperties(
-            PropertyFactory.lineColor("#5266E8"), PropertyFactory.lineWidth(5f),
+            PropertyFactory.lineColor(lineTint), PropertyFactory.lineWidth(5f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
         style.addLayer(CircleLayer("gs-vertices", SRC_VERTICES).withProperties(
             PropertyFactory.circleRadius(4.5f), PropertyFactory.circleColor("#FFFFFF"),
-            PropertyFactory.circleStrokeWidth(2.5f), PropertyFactory.circleStrokeColor("#5266E8")))
+            PropertyFactory.circleStrokeWidth(2.5f), PropertyFactory.circleStrokeColor(lineTint)))
         style.addLayer(CircleLayer("gs-ends", SRC_ENDS).withProperties(
             PropertyFactory.circleRadius(5f), PropertyFactory.circleStrokeWidth(2f), PropertyFactory.circleStrokeColor("#FFFFFF"),
             PropertyFactory.circleColor(Expression.match(Expression.get("kind"), Expression.literal("#E5484D"),

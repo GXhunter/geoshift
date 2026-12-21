@@ -1,5 +1,7 @@
 package app.geoshift.ui.map
 
+import app.geoshift.ui.theme.palette
+import androidx.compose.ui.graphics.toArgb
 import android.animation.ValueAnimator
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -170,7 +172,8 @@ fun AmapMap(
         camera.zoom = zoom
         layers.centerOn(request.target, zoom, request.bearing, animate = !lowPerformanceMode)
     }
-    LaunchedEffect(route, routeEditing, anchors, layers) { layers.route(route, routeEditing, anchors) }
+    val tint = palette.blue.toArgb()
+    LaunchedEffect(route, routeEditing, anchors, layers, tint) { layers.route(route, routeEditing, anchors, tint) }
     LaunchedEffect(environments, selectedEnvironmentIds, layers) { layers.environments(environments, selectedEnvironmentIds) }
     AndroidView(factory = { view }, modifier = modifier) {
         layers.map.uiSettings.setLogoBottomMargin(logoBottomMargin)
@@ -193,7 +196,8 @@ private class NativeLayers(
     private val activeIcon = BitmapDescriptorFactory.fromBitmap(simMarker(context, true).bitmap)
     private val realIcon = BitmapDescriptorFactory.fromBitmap(realMarker(context).bitmap)
     private val pinIcon = BitmapDescriptorFactory.fromBitmap(pinDrawable(context).bitmap)
-    private val vertexIcon = BitmapDescriptorFactory.fromBitmap(circle(10, 0xFFFFFFFF.toInt(), 0xFF5266E8.toInt()))
+    private var lineTint = 0xFF0062DA.toInt()
+    private var vertexIcon = BitmapDescriptorFactory.fromBitmap(circle(10, 0xFFFFFFFF.toInt(), lineTint))
     private val startIcon = BitmapDescriptorFactory.fromBitmap(circle(12, 0xFF1FA971.toInt(), 0xFFFFFFFF.toInt()))
     private val endIcon = BitmapDescriptorFactory.fromBitmap(circle(12, 0xFFE5484D.toInt(), 0xFFFFFFFF.toInt()))
     private val envManualIcon = BitmapDescriptorFactory.fromBitmap(envMarker(context, autoCaptured = false, selected = false).bitmap)
@@ -204,7 +208,7 @@ private class NativeLayers(
     private val real: Marker
     private val selected: Marker
     private val casing: Polyline = map.addPolyline(PolylineOptions().color(0xFFFFFFFF.toInt()).width(8 * density).zIndex(1f))
-    private val line: Polyline = map.addPolyline(PolylineOptions().color(0xFF5266E8.toInt()).width(5 * density).zIndex(2f))
+    private val line: Polyline = map.addPolyline(PolylineOptions().color(lineTint).width(5 * density).zIndex(2f))
     private val vertices = mutableListOf<Marker>()
     private data class EnvironmentMarker(val marker: Marker, val position: LatLon, val auto: Boolean, val selected: Boolean, val count: Int)
     private var clusterZoom = -1
@@ -391,12 +395,17 @@ private class NativeLayers(
         virtualAnimator = null
     }
 
-    fun route(points: List<LatLon>, editing: Boolean, anchors: List<LatLon>) {
+    fun route(points: List<LatLon>, editing: Boolean, anchors: List<LatLon>, tint: Int = lineTint) {
         lastRoute = points
         lastEditing = editing
         lastAnchors = anchors
         vertices.forEach { it.remove() }
         vertices.clear()
+        if (lineTint != tint) {
+            lineTint = tint
+            line.color = tint
+            vertexIcon = BitmapDescriptorFactory.fromBitmap(circle(10, 0xFFFFFFFF.toInt(), tint))
+        }
         val shown = points.map { it.amap() }
         line.points = shown
         casing.points = shown

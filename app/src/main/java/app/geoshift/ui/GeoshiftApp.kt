@@ -116,6 +116,7 @@ import app.geoshift.ui.setup.SystemTarget
 import app.geoshift.ui.theme.GeoshiftTheme
 import app.geoshift.data.SavedRoute
 import app.geoshift.data.ThemeMode
+import app.geoshift.data.VisualStyle
 import app.geoshift.ui.theme.isDark
 
 private enum class Tab(val label: String, val icon: ImageVector) {
@@ -146,7 +147,8 @@ fun GeoshiftApp(
         }
     }
     CompositionLocalProvider(LocalHapticFeedback provides appHaptic) {
-        GeoshiftTheme(s?.settings?.theme ?: ThemeMode.SYSTEM) {
+        GeoshiftTheme(s?.settings?.theme ?: ThemeMode.SYSTEM,
+            s?.settings?.visualStyle ?: VisualStyle.AURORA, s?.settings?.lowPerformanceMode == true) {
         val dark = isDark(s?.settings?.theme ?: ThemeMode.SYSTEM)
         val view = LocalView.current
         SideEffect {
@@ -437,22 +439,25 @@ private fun TabBar(
     val p = palette
     val haptic = LocalHapticFeedback.current
     val barAppearance: Modifier
-    val lensAppearance = Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+    val barShape = if (p.style == VisualStyle.ORBIT) androidx.compose.foundation.shape.RoundedCornerShape(19.dp) else CircleShape
+    val solidLens = p.style == VisualStyle.SUNSET || p.style == VisualStyle.FOREST
+    val lensAppearance = Modifier.background(if (solidLens) p.blue else MaterialTheme.colorScheme.primaryContainer,
+        if (p.style == VisualStyle.ORBIT) MaterialTheme.shapes.large else CircleShape)
     if (hazeState != null) {
         // Keep the glass styles stable across recompositions.
-        val barStyle = remember(p.dark) {
+        val barStyle = remember(p, barShape) {
             GlassStyle.regular.then {
-                tint(if (p.dark) Color(0xFF191B21).copy(alpha = 0.88f) else Color(0xFFF5F6F8).copy(alpha = 0.92f))
-                shape(CircleShape)
+                tint(p.glass.copy(alpha = if (p.dark) .88f else .90f))
+                shape(barShape)
             }
         }
         val input = remember(hazeState) { HazeInput.Sources(hazeState) }
         barAppearance = Modifier.capsuleShadow(14.dp, 4.dp, Color.Black.copy(alpha = if (p.dark) 0.45f else 0.16f))
             .hazeGlass(input = input, style = barStyle)
     } else {
-        barAppearance = Modifier.background(p.glass, CircleShape).border(0.6.dp, p.glassEdge, CircleShape)
+        barAppearance = Modifier.background(p.glass, barShape).border(0.8.dp, p.glassEdge, barShape)
     }
-    val selectedTint = MaterialTheme.colorScheme.onPrimaryContainer
+    val selectedTint = if (solidLens) MaterialTheme.colorScheme.onPrimary else p.blue
     BoxWithConstraints(
         modifier.padding(horizontal = 22.dp).widthIn(max = 360.dp).fillMaxWidth().height(TAB_BAR_HEIGHT)
             .then(barAppearance).padding(5.dp),

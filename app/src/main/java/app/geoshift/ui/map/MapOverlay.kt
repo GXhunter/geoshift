@@ -74,7 +74,7 @@ internal fun SearchBar(
     onSearch: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Row(Modifier.glass(CircleShape, palette.glass.copy(alpha = .96f), palette.glassEdge),
+    Row(Modifier.glass(if (palette.style == app.geoshift.data.VisualStyle.ORBIT) MaterialTheme.shapes.large else CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.text.BasicTextField(
             value = query, onValueChange = onQuery, singleLine = true,

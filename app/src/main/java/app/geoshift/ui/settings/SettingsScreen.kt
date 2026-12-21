@@ -191,7 +191,7 @@ fun SettingsScreen(
                 if (search.isNotBlank()) {
                     val matches = listOf(
                         "模拟设置" to "精度 范围 高度 海拔 上报间隔 模拟方式",
-                        "地图与外观" to "地图 图层 高德 Key 主题 震动 玻璃 低性能",
+                        "地图与外观" to "地图 图层 高德 Key 主题 流光 森屿 暮霞 星夜 震动 玻璃 低性能",
                         "摇杆" to "方向锁定 尺寸 透明度 贴边",
                         "采集与存储" to "移动 距离 自动采集 存储上限",
                         "数据管理" to "备份 恢复 导入 导出 清理 回收站 重置 默认",
@@ -221,7 +221,7 @@ fun SettingsScreen(
                             value = if (st.xposed) "Xposed" else "标准", onClick = { category = "模拟设置" })
                         RowDivider()
                         SettingRow("地图与外观", icon = Icons.Rounded.Palette,
-                            value = st.theme.label, onClick = { category = "地图与外观" })
+                            value = "${st.visualStyle.label} · ${st.theme.label}", onClick = { category = "地图与外观" })
                         RowDivider()
                         SettingRow("摇杆", icon = Icons.Rounded.Timer,
                             value = if (st.joystickAutoLock) "${st.joystickLockSeconds} 秒锁定" else "手动", onClick = { category = "摇杆" })
@@ -367,19 +367,16 @@ fun SettingsScreen(
                         }
                     }
                     "地图与外观" -> {
+                        SectionTitle("主题 · 点击立即切换")
+                        app.geoshift.ui.theme.StyleGallery(st.visualStyle) { style ->
+                            set(null) { it.copy(visualStyle = style) }
+                        }
+                        SectionTitle("显示与性能")
                         SettingGroup {
-                            SettingRow("地图图层", null, icon = Icons.Rounded.Layers, value = st.mapSource.label, onClick = { choice = "mapSource" })
-                            RowDivider()
-                            SettingRow("高德 Key", "可选，填写后使用高德官方地图、搜索和路线", icon = Icons.Rounded.Key,
-                                value = if (s.sdkKeyConfigured) "已设置" else "未设置", onClick = onOpenAmapKey)
-                            RowDivider()
-                            SettingRow("外观", null, icon = Icons.Rounded.Palette,
+                            SettingRow("明暗模式", icon = Icons.Rounded.Palette,
                                 value = st.theme.label, onClick = { choice = "theme" })
                             RowDivider()
-                            SettingRow("清理地图内存缓存", "地址、规划路线和海拔，不影响收藏", icon = Icons.Rounded.DeleteForever,
-                                onClick = { vm.run("地图内存缓存已清理") { clearMapMemory() } })
-                            RowDivider()
-                            SettingRow("低性能模式", "减少动画、地图刷新和传感器使用", icon = Icons.Rounded.BatterySaver,
+                            SettingRow("低性能模式", "保留主题配色，关闭底栏玻璃，减少动效和地图刷新", icon = Icons.Rounded.BatterySaver,
                                 checked = st.lowPerformanceMode, onCheckedChange = { on -> set(null) { it.copy(lowPerformanceMode = on) } })
                             RowDivider()
                             SettingRow("底栏玻璃效果", if (st.lowPerformanceMode) "低性能模式使用纯色底栏" else "关闭后使用纯色底栏，减少渲染开销",
@@ -389,6 +386,16 @@ fun SettingsScreen(
                             SettingRow("震动反馈", if (st.lowPerformanceMode) "低性能模式下暂停震动" else "按键、开关与摇杆操作的触感震动",
                                 icon = Icons.Rounded.Vibration, checked = st.hapticsEnabled, enabled = !st.lowPerformanceMode,
                                 onCheckedChange = { on -> set(if (on) "震动反馈已开启" else "震动反馈已关闭") { it.copy(haptics = on) } })
+                        }
+                        SectionTitle("地图")
+                        SettingGroup {
+                            SettingRow("地图图层", icon = Icons.Rounded.Layers, value = st.mapSource.label, onClick = { choice = "mapSource" })
+                            RowDivider()
+                            SettingRow("高德 Key", "可选，填写后使用高德官方地图、搜索和路线", icon = Icons.Rounded.Key,
+                                value = if (s.sdkKeyConfigured) "已设置" else "未设置", onClick = onOpenAmapKey)
+                            RowDivider()
+                            SettingRow("清理地图内存缓存", "地址、规划路线和海拔，不影响收藏", icon = Icons.Rounded.DeleteForever,
+                                onClick = { vm.run("地图内存缓存已清理") { clearMapMemory() } })
                         }
                     }
                     "数据管理" -> {
@@ -551,7 +558,7 @@ fun SettingsScreen(
             onDismiss = { choice = null }) { v -> set("已切换模拟类型") { it.copy(backend = Backend.valueOf(v)) } }
         "speedMode" -> ChoiceDialog("移动模式", SpeedMode.entries.map { it.name to "${it.label} · ${it.metresPerSecond} m/s" }, st.speedMode.name,
             onDismiss = { choice = null }) { v -> set { it.copy(speedMode = SpeedMode.valueOf(v), customSpeedKmh = 0.0) } }
-        "theme" -> ChoiceDialog("外观", ThemeMode.entries.map { it.name to it.label }, st.theme.name,
+        "theme" -> ChoiceDialog("明暗模式", ThemeMode.entries.map { it.name to it.label }, st.theme.name,
             onDismiss = { choice = null }) { v -> set(null) { it.copy(theme = ThemeMode.valueOf(v)) } }
     }
     when (confirm) {

@@ -90,6 +90,8 @@ import app.geoshift.ui.components.formatDistance
 import app.geoshift.ui.components.formatTime
 import app.geoshift.ui.components.glass
 import app.geoshift.ui.theme.Danger
+import app.geoshift.ui.theme.palette
+import androidx.compose.ui.graphics.Brush
 import app.geoshift.ui.theme.Warning
 import kotlin.math.roundToInt
 
@@ -751,10 +753,16 @@ internal fun PointToggle(running: Boolean, modifier: Modifier = Modifier, onTogg
 
 @Composable
 internal fun StartHereButton(running: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = palette
+    val shape = if (p.style == app.geoshift.data.VisualStyle.FOREST) CircleShape else MaterialTheme.shapes.large
+    val gradient = if (p.lowPower) Modifier else Modifier.background(Brush.horizontalGradient(listOf(p.blue, p.accent)), shape)
     Button(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
-        shape = MaterialTheme.shapes.large,
+        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp).then(gradient),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = if (p.lowPower) p.blue else androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onPrimary),
+        shape = shape,
     ) {
         Icon(if (running) Icons.Rounded.NearMe else Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))

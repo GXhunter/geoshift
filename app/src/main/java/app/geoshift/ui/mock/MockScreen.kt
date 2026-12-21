@@ -128,6 +128,7 @@ import app.geoshift.ui.components.formatTime
 import app.geoshift.ui.theme.Danger
 import app.geoshift.ui.theme.Warning
 import app.geoshift.ui.theme.palette
+import app.geoshift.ui.theme.sessionSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -736,7 +737,7 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
     val sub = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
+            .sessionSurface()
             .border(.7.dp, if (on) palette.green.copy(alpha = .28f) else palette.separator, shape).padding(horizontal = 15.dp, vertical = 13.dp),
     ) {
         val statusLabel = when {
