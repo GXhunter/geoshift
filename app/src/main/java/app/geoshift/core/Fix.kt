@@ -184,15 +184,14 @@ object Sky {
         return count(p)
     }
 
-    fun count(profile: GnssProfile): Int = profile.visibleSatellites.coerceIn(4, 32)
+    fun count(profile: GnssProfile): Int = profile.visibleSatellites.coerceIn(0, GnssProfile.MAX_VISIBLE)
 
     fun usedCount(count: Int) = min(count, max(4, count * 3 / 4))
 
-    fun usedCount(config: SimConfig, count: Int = count(config)): Int {
-        val p = config.gnssProfile ?: return usedCount(count)
-        val u = p.usedSatellites
-        return if (u > 0) u.coerceIn(min(4, count), count) else min(4, count)
-    }
+    fun usedCount(profile: GnssProfile): Int = profile.usedSatellites.coerceIn(0, count(profile))
+
+    fun usedCount(config: SimConfig, count: Int = count(config)): Int =
+        config.gnssProfile?.let { usedCount(it).coerceAtMost(count) } ?: usedCount(count)
 
     fun at(config: SimConfig, atMs: Long): List<Satellite> {
         val count = count(config)
@@ -202,7 +201,9 @@ object Sky {
         val out = ArrayList<Satellite>(count)
         for (i in 0 until count) {
             val k = i % CONSTELLATIONS.size
-            val svid = 1 + (i / CONSTELLATIONS.size * 7 + k * 3) % MAX_SVID[k]
+            // Step 7 repeats after nine BeiDou IDs (63 slots). Use a coprime step there.
+            val step = if (CONSTELLATIONS[k] == Constellation.BEIDOU) 5 else 7
+            val svid = 1 + (i / CONSTELLATIONS.size * step + k * 3) % MAX_SVID[k]
             var carrier = CARRIER_HZ[k]
             // GLONASS satellites each use their own channel, 0.5625 MHz apart.
             if (CONSTELLATIONS[k] == Constellation.GLONASS) carrier += (svid % 14 - 7) * 0.5625e6f

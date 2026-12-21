@@ -5,7 +5,6 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.geoshift.core.Geo
-import app.geoshift.core.RoutePlan
 import app.geoshift.core.SimConfig
 import app.geoshift.core.TerrainElevation
 import app.geoshift.data.Capabilities
@@ -73,13 +72,13 @@ data class AppState(
     val displayGroundElevationMsl: Double by lazy {
         val routePts = if (runtime.routeMode && !runtime.paused) currentRoute else emptyList()
         val routeElevs = if (routePts.size >= 2) {
-            val hash = RoutePlan.idOf(routePts)
+            val hash = currentRouteRecord!!.playback.contentHash
             if (runtime.routeElevationHash == hash) runtime.routeElevations else ElevationLookup.cachedRoute(hash).orEmpty()
         } else {
             emptyList()
         }
         if (routeElevs.size >= 2) {
-            val plan = RoutePlan(runtime.routeId, routePts)
+            val plan = currentRouteRecord!!.playback
             val along = runtime.anchor?.let { plan.live(it, runtime.paused, SystemClock.elapsedRealtime()).along }
                 ?: (runtime.progress.coerceIn(0.0, 1.0) * plan.total)
             return@lazy TerrainElevation.interpolateRouteElevation(routeElevs, plan, along)
@@ -105,7 +104,7 @@ data class AppState(
     /** Whether [displayGroundElevationMsl] came from an online lookup within 2 km or route lookup. */
     val displayAltitudeOnline: Boolean by lazy {
         if (runtime.routeMode && !runtime.paused && currentRoute.size >= 2) {
-            val hash = RoutePlan.idOf(currentRoute)
+            val hash = currentRouteRecord!!.playback.contentHash
             (runtime.routeElevationHash == hash && runtime.routeElevations.size >= 2) ||
                 (ElevationLookup.cachedRoute(hash)?.size ?: 0) >= 2
         } else {

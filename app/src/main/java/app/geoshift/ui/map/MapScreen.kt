@@ -434,6 +434,12 @@ fun MapScreen(
     }
 
     val currentRoute = s.currentRoute
+    val drawLimit = if (lowPerformanceMode) 800 else 3000
+    val displayRoute by androidx.compose.runtime.produceState(currentRoute, currentRoute, drawLimit) {
+        value = if (currentRoute.size <= drawLimit) currentRoute else withContext(Dispatchers.Default) {
+            app.geoshift.core.simplifyRoute(currentRoute, drawLimit)
+        }
+    }
     val road = profile.road && roadPath != null
     val editRoute = if (road) roadPath!! else waypoints
     val editAnchors = if (road) waypoints else emptyList()
@@ -578,7 +584,7 @@ fun MapScreen(
         } else if (officialAmap) AmapMap(
             modifier = Modifier.fillMaxSize(), sdk = sdk, keyRevision = sdkKey to sdkKeyRevision,
             virtual = shownVirtual, simulating = r.enabled, real = realPosition,
-            selected = if (editing) null else selected, route = if (editing) editRoute else currentRoute,
+            selected = if (editing) null else selected, route = if (editing) editRoute else displayRoute,
             routeEditing = editing, anchors = if (editing) editAnchors else emptyList(),
             environments = shownEnvs, selectedEnvironmentIds = marked,
             dark = isDark(s.settings.theme), styleId = sdkStyleId, camera = camera, center = centerRequest,
@@ -591,7 +597,7 @@ fun MapScreen(
             onSlow = { vm.toast("高德官方地图加载较慢，请检查网络；仍是空白可在图层菜单换个图层，或到「设置 → 高德 Key」点「验证 Key」") },
         ) else VectorMap(
             modifier = Modifier.fillMaxSize(), virtual = shownVirtual, simulating = r.enabled, real = realPosition,
-            selected = if (editing) null else selected, route = if (editing) editRoute else currentRoute,
+            selected = if (editing) null else selected, route = if (editing) editRoute else displayRoute,
             routeEditing = editing, anchors = if (editing) editAnchors else emptyList(),
             environments = shownEnvs, selectedEnvironmentIds = marked,
             online = s.settings.privacyAccepted, dark = isDark(s.settings.theme), source = s.settings.mapSource,
@@ -1148,7 +1154,26 @@ fun MapScreen(
 
     if (longPressed && selected != null) AlertDialog(
         onDismissRequest = { longPressed = false }, title = { Text("已选中地图位置") },
-        text = { Text(address.ifBlank { "可直接收藏坐标，或在地图上查看详情。" }) },
+        text = {
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            Column {
+                Text(address.ifBlank { "点击坐标复制，可带坐标系名称粘贴到搜索框。" })
+                for (system in app.geoshift.core.CoordinateSystem.entries) {
+                    val p = system.display(selected!!)
+                    if (p.valid) {
+                        val value = system.label + " " + app.geoshift.ui.components.formatCoord(p.lat, p.lon)
+                        TextButton(onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(value))
+                            vm.toast("已复制 ${system.label} 坐标")
+                        }) { Text(value) }
+                    }
+                }
+                if (s.settings.xposed) TextButton(onClick = {
+                    borrowAt = selected
+                    longPressed = false
+                }) { Text("借用附近环境") }
+            }
+        },
         confirmButton = { TextButton(onClick = { longPressed = false; saveDialog = address }) { Text("快捷收藏") } },
         dismissButton = { TextButton(onClick = { longPressed = false }) { Text("查看详情") } })
     saveDialog?.let { suggestion ->

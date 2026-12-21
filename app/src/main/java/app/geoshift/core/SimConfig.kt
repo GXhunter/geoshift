@@ -109,6 +109,7 @@ data class RouteAnchor(
     val traffic: Long? = null,
     /** Content fingerprint from [RoutePlan.idOf] so edited routes reload on system_server even with the same [routeId]. */
     val contentHash: String = "",
+    val stages: List<RouteStage> = emptyList(),
 )
 
 @Serializable
@@ -162,10 +163,12 @@ data class GnssProfile(
     val maxCn0: Double = 40.0,
 ) {
     companion object {
+        const val MAX_VISIBLE = 64
+
         private fun round1(x: Double): Double = kotlin.math.round(x * 10.0) / 10.0
 
         fun fromObservation(visible: Int, used: Int, meanCn0: Double, maxCn0: Double): GnssProfile {
-            val v = visible.coerceIn(0, 64)
+            val v = visible.coerceIn(0, MAX_VISIBLE)
             val u = used.coerceIn(0, v)
             val mean = if (meanCn0.isFinite()) meanCn0.coerceIn(0.0, 60.0) else 0.0
             val peak = if (maxCn0.isFinite()) maxCn0.coerceIn(mean, 60.0) else mean

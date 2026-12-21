@@ -201,13 +201,13 @@ object Sim {
         val anchor = c.route ?: return
         val id = anchor.routeId
         val hash = anchor.contentHash
-        if (plan?.id == id && planHash == hash) return
+        if (plan?.id == id && planHash == hash && plan?.stages == anchor.stages) return
         try {
             val text = xposed.openRemoteFile(Bridge.routeFile(id)).use { pfd ->
                 java.io.FileInputStream(pfd.fileDescriptor).bufferedReader().readText()
             }
             val points = SimConfig.JSON.decodeFromString(Bridge.ROUTE_SERIALIZER, text)
-            plan = RoutePlan(id, points)
+            plan = RoutePlan(id, points, anchor.stages)
             planHash = hash
         } catch (e: Throwable) {
             Log.e("route load failed: $id", e)

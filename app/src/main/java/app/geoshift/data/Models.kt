@@ -189,8 +189,15 @@ data class SavedRoute(
     val profile: RoadProfile = RoadProfile.STRAIGHT,
     override val createdAt: Long = System.currentTimeMillis(),
     val tags: List<String> = emptyList(),
+    val stages: List<app.geoshift.core.RouteStage> = emptyList(),
 ) : Record {
     val length by lazy { Geo.routeLength(points) }
+    // The engine keeps a bounded LRU. A saved record must not pin every plan ever opened.
+    @kotlinx.serialization.Transient private var cachedPlan: java.lang.ref.WeakReference<RoutePlan>? = null
+    val playback: RoutePlan
+        @Synchronized get() = cachedPlan?.get() ?: RoutePlan(id, points, stages).also {
+            cachedPlan = java.lang.ref.WeakReference(it)
+        }
     val waypointCount get() = if (profile.road && waypoints.isNotEmpty()) waypoints.size else points.size
 }
 

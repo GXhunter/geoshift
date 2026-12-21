@@ -268,7 +268,7 @@ fun MockScreen(
                 ToggleTile(Icons.Rounded.SatelliteAlt, "卫星",
                     when {
                         !s.caps.gnssSimulation -> "当前不可用"
-                        gnssProfile != null -> "${app.geoshift.core.Sky.count(gnssProfile)} 颗 · ${gnssProfile.scene.label}"
+                        gnssProfile != null -> "可见 ${app.geoshift.core.Sky.count(gnssProfile)} · 参与 ${app.geoshift.core.Sky.usedCount(gnssProfile)}"
                         s.settings.gnss -> "${s.settings.satellites} 颗卫星"
                         else -> "点击开启"
                     },
@@ -331,7 +331,7 @@ fun MockScreen(
                 value = s.settings.fixedBearing?.let { "${it}°" } ?: "自动", onClick = { bearingDialog = true })
             RowDivider()
             if (s.settings.gnss) {
-                SettingRow("卫星数量", "4–32 颗，前 12 颗参与定位", icon = Icons.Rounded.Numbers,
+                SettingRow("卫星数量", "手动设置 4–32 颗，优先使用强信号卫星", icon = Icons.Rounded.Numbers,
                     value = "${s.settings.satellites}", onClick = { gnssDialog = true })
                 RowDivider()
             }
@@ -387,7 +387,7 @@ fun MockScreen(
         }
     }
     if (gnssDialog) {
-        InputDialog("卫星数量", initial = s.settings.satellites.toString(), number = true, hint = "范围 4–32，前 12 颗参与定位解算",
+        InputDialog("卫星数量", initial = s.settings.satellites.toString(), number = true, hint = "手动范围 4–32 颗，环境回放按采集记录",
             onDismiss = { gnssDialog = false }) { v ->
             val n = v.toIntOrNull()
             if (n == null) vm.toast("请输入整数") else vm.run("设置已应用") { setGnss(true, n) }
@@ -800,23 +800,26 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
             )
         }
         if (on && r.routeMode && s.currentRoute.size >= 2) {
-            val totalLength = s.currentRouteLength
-            val remainingMetres = (totalLength * (1.0 - r.progress)).coerceAtLeast(0.0)
-            val currentSpeed = if (r.speed > 0.1) r.speed else s.settings.speed
-            val remainingSec = if (currentSpeed > 0.05) (remainingMetres / currentSpeed).toLong() else 0L
-            val etaStr = if (remainingSec > 3600) "${remainingSec / 3600}小时${(remainingSec % 3600) / 60}分"
-                else "${(remainingSec / 60).coerceAtLeast(1)}分钟"
-
+            val (remainingMetres, remainingSec) = r.anchor?.let {
+                s.currentRouteRecord!!.playback.remaining(it, r.paused, android.os.SystemClock.elapsedRealtime())
+            } ?: (0.0 to 0L)
+            val etaStr = when {
+                remainingSec >= 3600 -> "${remainingSec / 3600}小时${(remainingSec % 3600) / 60}分"
+                remainingSec >= 60 -> "${remainingSec / 60}分${remainingSec % 60}秒"
+                else -> "${remainingSec}秒"
+            }
             Spacer(Modifier.size(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(r.routeName.ifEmpty { "未命名路线" }, style = MaterialTheme.typography.bodySmall, color = sub, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(when (r.repeat.name.lowercase()) {
-                    "loop" -> "循环中 · ${(r.progress * 100).toInt()}%"
-                    "bounce" -> "往返中 · ${(r.progress * 100).toInt()}%"
-                    else -> if (r.routeFinished) "已到达终点"
-                        else "${(r.progress * 100).toInt()}% · 剩 ${formatDistance(remainingMetres)}（约 $etaStr）"
-                }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"), color = fg)
+                Text("${(r.progress * 100).toInt()}%", color = fg)
             }
+            val legLabel = when (r.repeat.name) {
+                "LOOP" -> "本圈"
+                "BOUNCE" -> "本程"
+                else -> "路线"
+            }
+            Text(if (r.routeFinished) "已到达终点" else "${legLabel}剩余 ${formatDistance(remainingMetres)} · 约 $etaStr",
+                style = MaterialTheme.typography.bodySmall, color = sub)
             Spacer(Modifier.size(6.dp))
             LinearProgressIndicator(progress = { r.progress.toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape),
                 color = palette.green, trackColor = palette.fill, drawStopIndicator = {})
@@ -887,6 +890,15 @@ private fun RouteCard(s: AppState, vm: AppViewModel, onPickRoute: () -> Unit) {
                     seeking?.let { fraction -> vm.run { seekRoute(r.routeId, fraction.toDouble()) } }
                     seeking = null
                 })
+        }
+        s.currentRouteRecord?.let { route ->
+            var showStages by remember(route.id) { mutableStateOf(false) }
+            TextButton(enabled = !routeRunning, onClick = { showStages = true }) {
+                Text("分段速度与停留 · " + if (route.stages.isEmpty()) "未设置" else "${route.stages.size} 段")
+            }
+            if (showStages) RouteStagesDialog(route, { showStages = false }) { stages ->
+                vm.run<Unit>("分段设置已保存", onDone = { showStages = false }) { updateStages(route.id, stages) }
+            }
         }
         var editSpeed by remember { mutableStateOf(false) }
         Segmented(SpeedMode.entries.map { it.label }, if (st.customSpeed) -1 else st.speedMode.ordinal) { i ->

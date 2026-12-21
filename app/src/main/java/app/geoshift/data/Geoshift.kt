@@ -21,6 +21,8 @@ import app.geoshift.core.Geo
 import app.geoshift.core.GnssProfile
 import app.geoshift.core.LatLon
 import app.geoshift.core.Repeat
+import app.geoshift.core.CoordinateSystem
+import app.geoshift.core.validStages
 import app.geoshift.core.RouteAnchor
 import app.geoshift.core.RoutePlan
 import app.geoshift.core.SimConfig
@@ -76,6 +78,7 @@ enum class RecordKind(val label: String) { PLACES("位置"), ROUTES("路线"), W
 class Geoshift private constructor(context: Context) {
     val app: Context = context.applicationContext
     val store = Store(app)
+    internal val history = LocalHistory(this)
     val bridge = FrameworkBridge(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val amapSdk = AmapSdk(app) { store.sdkKey.value }
@@ -106,6 +109,7 @@ class Geoshift private constructor(context: Context) {
 
     init {
         installCrashHandler()
+        scope.launch { history.watch() }
         bridge.onBind = { pushNow() }
         bridge.register()
         resumed = scope.async {
@@ -157,7 +161,7 @@ class Geoshift private constructor(context: Context) {
     private fun elevationQueryKey(s: Settings, r: Runtime): ElevationQueryKey {
         val active = s.privacyAccepted && s.autoAltitude && r.positionSet && (!s.lowPerformanceMode || r.enabled)
         val inRoute = r.routeMode && r.routeId.isNotEmpty()
-        val routeHash = if (active && inRoute) plan(r.routeId)?.let { RoutePlan.idOf(it.points) }.orEmpty() else ""
+        val routeHash = if (active && inRoute) plan(r.routeId)?.contentHash.orEmpty() else ""
         val gridLat = if (!active || inRoute || !r.position.valid) 0L else (r.position.lat * 200.0).roundToLong()
         val gridLon = if (!active || inRoute || !r.position.valid) 0L else (r.position.lon * 200.0).roundToLong()
         return ElevationQueryKey(active, r.enabled, inRoute, if (inRoute) r.routeId else "", routeHash, gridLat, gridLon)
@@ -168,7 +172,7 @@ class Geoshift private constructor(context: Context) {
         if (s.lowPerformanceMode && !r.enabled) return
         if (r.routeMode && r.routeId.isNotEmpty()) {
             val routePlan = plan(r.routeId) ?: return
-            val hash = RoutePlan.idOf(routePlan.points)
+            val hash = routePlan.contentHash
             if (r.routeElevationHash == hash && r.routeElevations.isNotEmpty()) return
             val elevs = ElevationLookup.cachedRoute(hash) ?: run {
                 delay(if (r.enabled) 150L else 350L)
@@ -286,7 +290,7 @@ class Geoshift private constructor(context: Context) {
         if (route != null && saved == null) return
         val restoredWifiScan = c.wifiScan.ifEmpty { listOfNotNull(c.wifi) }
         val restoredRouteHash = if (route != null && c.routeElevations.isNotEmpty()) {
-            route.contentHash.ifEmpty { saved?.let { RoutePlan.idOf(it.points) }.orEmpty() }
+            route.contentHash.ifEmpty { saved?.playback?.contentHash.orEmpty() }
         } else {
             ""
         }
@@ -358,8 +362,8 @@ class Geoshift private constructor(context: Context) {
     /** Playback plan of a saved route (cached per route). */
     fun plan(routeId: String): RoutePlan? = synchronized(plans) {
         plans[routeId]?.let { return it }
-        val points = routePoints(routeId) ?: return null
-        RoutePlan(routeId, points).also { plans[routeId] = it }
+        val saved = store.routes.items.value.firstOrNull { it.id == routeId } ?: return null
+        saved.playback.also { plans[routeId] = it }
     }
 
     // ---- Capabilities -------------------------------------------------------------------------
@@ -601,8 +605,8 @@ class Geoshift private constructor(context: Context) {
         store.updateRuntime { r ->
             _joystickGeneration.value++
             val routePlan = if (r.routeMode) plan(r.routeId) else null
-            val hash = routePlan?.let { RoutePlan.idOf(it.points) }.orEmpty()
-            val anchor = if (r.routeMode) RouteAnchor(r.routeId, 0.0, now, s.speed, r.repeat, trafficSeed(s), hash) else null
+            val hash = routePlan?.contentHash.orEmpty()
+            val anchor = if (r.routeMode) RouteAnchor(r.routeId, 0.0, now, s.speed, r.repeat, trafficSeed(s), hash, routePlan?.stages.orEmpty()) else null
             val first = routePlan?.points?.firstOrNull() ?: r.position
             r.copy(enabled = true, paused = false, error = "", anchor = anchor, position = first, positionSet = true, progress = 0.0,
                 routeIndex = 0, noiseSeed = SecureRandom().nextLong())
@@ -827,6 +831,16 @@ class Geoshift private constructor(context: Context) {
         if (kept.size < points.size) store.log("路线点较多，已精简为 ${kept.size} 个点")
         Validate.route(kept)
         return newId().also { store.routes.put(SavedRoute(it, Validate.name(name), kept, if (profile.road) waypoints else emptyList(), profile)) }
+    }
+
+    fun updateStages(id: String, stages: List<app.geoshift.core.RouteStage>) {
+        if (!validStages(stages)) fail("分段参数无效")
+        store.transaction {
+            val current = store.runtime.value
+            if (current.enabled && current.routeMode && current.routeId == id) fail("请先停止路线播放")
+            store.routes.replaceInPlace(store.routes.find(id).copy(stages = stages))
+        }
+        synchronized(plans) { plans.remove(id) }
     }
 
     fun updateRoute(id: String, name: String, points: List<LatLon>, waypoints: List<LatLon> = emptyList(), profile: RoadProfile = RoadProfile.STRAIGHT) {
@@ -1329,6 +1343,7 @@ class Geoshift private constructor(context: Context) {
     }
 
     fun clearAll() {
+        history.clear()
         setAutoCapture(false)
         stop()
         JoystickService.command(app, false)
@@ -1364,10 +1379,16 @@ class Geoshift private constructor(context: Context) {
 
     /** "lat, lon" goes straight to that point; AMap with a key, otherwise OpenStreetMap near [near]. */
     fun search(query: String, near: LatLon? = null): List<Place> {
-        COORDINATES.find(query)?.let { m ->
+        val raw = query.trim()
+        val system = CoordinateSystem.prefix(raw)
+        val pair = if (system == null) raw else raw.dropWhile { it.isLetterOrDigit() || it == '-' }.trimStart(' ', ':', '：')
+        COORDINATES.find(pair)?.let { m ->
             val p = LatLon(m.groupValues[1].toDouble(), m.groupValues[2].toDouble())
-            if (p.valid) return listOf(Place(String.format(Locale.ROOT, "%.6f, %.6f", p.lat, p.lon), "坐标（WGS-84）", p, coordinateOnly = true))
+            val input = system ?: CoordinateSystem.WGS
+            val point = input.toWgs(p) ?: fail("坐标超出范围")
+            return listOf(Place(String.format(Locale.ROOT, "%.6f, %.6f", p.lat, p.lon), "坐标（${input.label}）", point, coordinateOnly = true))
         }
+        if (system != null) fail("请输入坐标系、纬度和经度，例如 GCJ-02 31.23,121.47")
         val q = query.trim()
         if (q.isEmpty() || q.length > 200) fail("请输入 1–200 字的地点关键词。")
         requireOnline()
@@ -1379,6 +1400,13 @@ class Geoshift private constructor(context: Context) {
     /** Addresses already looked up, per ~1 m cell: the selected point and the simulated one share them. */
     private val addressCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 200
+    }
+
+    fun clearMapMemory() {
+        synchronized(addressCache) { addressCache.clear() }
+        router.clear()
+        ElevationLookup.clear()
+        synchronized(plans) { plans.clear() }
     }
 
     private fun addressKey(p: LatLon) = String.format(

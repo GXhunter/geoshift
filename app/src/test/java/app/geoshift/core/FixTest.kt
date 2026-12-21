@@ -11,11 +11,35 @@ class FixTest {
     private val config = SimConfig(bootAt = 3, active = true, position = LatLon(31.2304, 121.4737), noiseSeed = 42, accuracy = 5.0)
 
     @Test fun consoleCountMatchesSimulatedSkyAtProfileLimits() {
-        for ((captured, expected) in listOf(0 to 4, 12 to 12, 48 to 32)) {
+        for ((captured, expected) in listOf(-1 to 0, 0 to 0, 12 to 12, 46 to 46, 99 to 64)) {
             val profile = GnssProfile(visibleSatellites = captured)
             assertEquals(expected, Sky.count(profile))
             assertEquals(Sky.count(config.copy(gnssProfile = profile)), Sky.count(profile))
         }
+    }
+
+    @Test fun replayKeepsObservedCountsAndUniqueIdsIncludingNoFix() {
+        for ((visible, used) in listOf(0 to 0, 1 to 1, 5 to 2, 46 to 0, 46 to 16, 64 to 64)) {
+            val p = GnssProfile.fromObservation(visible, used, 26.0, 38.0)
+            val replay = SimConfig.decode(config.copy(gnssProfile = p).encode())
+            for (now in listOf(60_000L, 180_000L)) {
+                val sky = Sky.at(replay, now)
+                assertEquals(visible, sky.size)
+                assertEquals(visible, sky.distinctBy { it.constellation to it.svid }.size)
+                assertEquals(used, sky.count { it.used })
+                val fix = FixBuilder.build(replay, "gps", now, TestClock(elapsed = now), null)
+                assertEquals(Sky.summary(sky), fix.gps)
+                if (used == 0) assertEquals(GpsSummary(0, 0, 0), fix.gps)
+            }
+        }
+    }
+
+    @Test fun manualLimitsRemainSeparateFromRecordedCounts() {
+        assertEquals(4, Sky.count(config.copy(satellites = 0)))
+        assertEquals(32, Sky.count(config.copy(satellites = 46)))
+        assertEquals(9, Sky.usedCount(config.copy(satellites = 12)))
+        assertEquals(0, Sky.usedCount(GnssProfile(usedSatellites = -1)))
+        assertEquals(2, Sky.usedCount(GnssProfile(visibleSatellites = 2, usedSatellites = 10)))
     }
 
     @Test fun sameMomentSameFix() {
@@ -165,7 +189,7 @@ class FixTest {
     }
 
     @Test fun skyReflectsGnssProfileCountsAndCn0WhileContinuingToOrbit() {
-        val indoorProfile = GnssProfile.fromObservation(0, 0, 0.0, 0.0)
+        val indoorProfile = GnssProfile.fromObservation(5, 0, 18.0, 22.0)
         val outdoorProfile = GnssProfile.fromObservation(22, 16, 36.0, 44.0)
         val indoorCfg = config.copy(gnssProfile = indoorProfile, hideEnvironment = false)
         val outdoorCfg = config.copy(gnssProfile = outdoorProfile, hideEnvironment = false)
@@ -175,8 +199,8 @@ class FixTest {
         val t1 = 180_000L
         val indoorSky0 = Sky.at(indoorCfg, t0)
         val indoorSky1 = Sky.at(indoorCfg, t1)
-        assertEquals(4, indoorSky0.size)
-        assertEquals(4, indoorSky0.count { it.used })
+        assertEquals(5, indoorSky0.size)
+        assertEquals(0, indoorSky0.count { it.used })
         assertTrue(indoorSky0.all { it.cn0 in 12.0..26.0 })
         assertNotEquals(indoorSky0.map { it.azimuth }, indoorSky1.map { it.azimuth })
 
@@ -186,9 +210,9 @@ class FixTest {
         assertTrue(outdoorSky.map { it.cn0 }.average() > indoorSky0.map { it.cn0 }.average() + 8.0)
 
         val fixIndoor = FixBuilder.build(indoorCfg, "gps", t0, TestClock(elapsed = t0), null)
-        assertEquals(4, fixIndoor.gps!!.satellites)
+        assertEquals(0, fixIndoor.gps!!.satellites)
         val nmea = Nmea.replace("\$GNGSA,A,3*00", fixIndoor, indoorSky0).single()
-        assertTrue(nmea.startsWith("\$GNGSA,A,3,"))
+        assertTrue(nmea.startsWith("\$GNGSA,A,1,"))
     }
 
     @Test fun simConfigRoundTripsGnssProfileAndKeepsBackwardCompat() {

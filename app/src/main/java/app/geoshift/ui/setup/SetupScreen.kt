@@ -109,7 +109,14 @@ fun SetupScreen(s: AppState, vm: AppViewModel, onOpen: (SystemTarget) -> Unit, o
         }
         Spacer(Modifier.size(20.dp))
 
-        Step(1, "应用权限", "精确位置与通知必需，后台定位可选")
+        val missing = buildList {
+            if (!s.caps.preciseLocation) add("授予精确位置")
+            if (!s.caps.locationEnabled) add("开启系统定位")
+            if (!s.settings.xposed && !s.caps.mockSelected) add("选择模拟位置应用")
+            if (s.settings.xposed && s.caps.framework == null) add("启用框架模块")
+            else if (s.settings.xposed && !s.caps.hookActive) add("重启并检查模块")
+        }
+        Step(1, "应用权限", if (missing.isEmpty()) "定位条件已满足，后台定位可选" else missing.joinToString(" · "))
         PortalCard(Modifier.padding(horizontal = 16.dp)) {
             Permission(Icons.Rounded.LocationOn, "精确位置", "模拟与扫描必需", s.caps.preciseLocation) { onOpen(SystemTarget.LOCATION_PERMISSION) }
             if (Build.VERSION.SDK_INT >= 29) {
@@ -119,6 +126,9 @@ fun SetupScreen(s: AppState, vm: AppViewModel, onOpen: (SystemTarget) -> Unit, o
             if (Build.VERSION.SDK_INT >= 33) {
                 Permission(Icons.Rounded.Notifications, "通知", "显示模拟运行状态，可随时停止", s.caps.notifications) { onOpen(SystemTarget.NOTIFICATION_PERMISSION) }
                 Permission(Icons.Rounded.Wifi, "附近 Wi-Fi 设备", "扫描 Wi-Fi 时需要", s.caps.nearbyWifi) { onOpen(SystemTarget.WIFI_PERMISSION) }
+            }
+            Permission(Icons.Rounded.LocationOn, "电话状态", "读取基站信息时使用", s.caps.phone, action = "去设置") {
+                onOpen(SystemTarget.APP_DETAILS)
             }
             Permission(Icons.Rounded.PictureInPicture, "悬浮窗", "摇杆悬浮窗需要", s.caps.overlay, action = "去设置") { onOpen(SystemTarget.OVERLAY) }
         }

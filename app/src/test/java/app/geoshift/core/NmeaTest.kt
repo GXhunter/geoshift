@@ -17,6 +17,28 @@ class NmeaTest {
         return sentence.trimEnd().substringAfter('*') == String.format("%02X", sum)
     }
 
+    @Test fun noFixKeepsVisibleSatellitesButDoesNotEmitValidPositionOrSpeed() {
+        for (visible in listOf(0, 46)) {
+            val profile = GnssProfile(visibleSatellites = visible, usedSatellites = 0)
+            val view = Sky.at(config.copy(gnssProfile = profile), clock.elapsed)
+            fun fields(type: String): List<String> {
+                val sentence = Nmea.replace("\$GN$type,x*00", fix, view).single()
+                assertTrue(valid(sentence))
+                return sentence.substringBefore('*').split(',')
+            }
+            assertEquals(listOf("", "", "", "", "0", "00"), fields("GGA").subList(2, 8))
+            assertEquals("NNNN", fields("GNS")[6])
+            assertEquals("00", fields("GNS")[7])
+            assertEquals("V", fields("RMC")[2])
+            assertEquals("V", fields("GLL")[6])
+            assertEquals("N", fields("VTG")[9])
+            assertEquals("1", fields("GSA")[2])
+            val parts = Nmea.replace("\$GNGSV,1,1,00*00", fix, view)
+            assertEquals(maxOf(1, (visible + 3) / 4), parts.size)
+            assertTrue(parts.all { valid(it) && it.substringBefore('*').split(',')[3].toInt() == visible })
+        }
+    }
+
     @Test fun replacesPositionSentencesWithSameType() {
         for (type in listOf("GGA", "RMC", "VTG", "GLL", "GNS", "ZDA")) {
             val out = Nmea.replace("\$GP$type,real,data*00", fix, sky)

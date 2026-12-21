@@ -68,6 +68,32 @@ public final class RadioParcel {
 
         java.lang.reflect.Method location = fakes.getMethod("cellLocationResult", cfg, Class.class);
         java.lang.reflect.Method decode = codec.getClass().getMethod("decode", String.class);
+        for (int[] counts : new int[][] {{0, 0}, {5, 2}, {46, 0}, {46, 16}, {64, 64}}) {
+            Object recorded = decode.invoke(codec, "{\"gnssProfile\":{\"visibleSatellites\":" + counts[0]
+                + ",\"usedSatellites\":" + counts[1] + "}}");
+            android.location.GnssStatus status = (android.location.GnssStatus)
+                fakes.getMethod("gnss", cfg).invoke(fake, recorded);
+            Parcel sky = Parcel.obtain();
+            try {
+                status.writeToParcel(sky, 0);
+                sky.setDataPosition(0);
+                status = android.location.GnssStatus.CREATOR.createFromParcel(sky);
+            } finally {
+                sky.recycle();
+            }
+            int used = 0;
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (int i = 0; i < status.getSatelliteCount(); i++) {
+                if (status.usedInFix(i)) used++;
+                ids.add(status.getConstellationType(i) + "/" + status.getSvid(i));
+            }
+            android.location.Location gps = (android.location.Location)
+                fakes.getMethod("location", cfg, String.class, long.class).invoke(fake, recorded, "gps", 0L);
+            if (status.getSatelliteCount() != counts[0] || ids.size() != counts[0] || used != counts[1]
+                    || gps.getExtras().getInt("satellites", -1) != used)
+                throw new AssertionError("GNSS replay mismatch: " + status.getSatelliteCount() + "/" + used);
+            System.out.println("GNSS visible/used " + ids.size() + "/" + used);
+        }
         for (String rat : new String[]{"WCDMA", "GSM", "LTE", "NR"}) {
             Object single = decode.invoke(codec, "{\"cells\":[{\"type\":\"" + rat
                 + "\",\"cid\":" + (rat.equals("NR") ? "5000000000" : "321")

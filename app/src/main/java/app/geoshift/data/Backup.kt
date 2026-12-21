@@ -77,7 +77,7 @@ object Backup {
         if (listOf(data.places, data.routes, data.wifiPresets, data.cellPresets).any { it.size > Validate.MAX_RECORDS }) fail("记录数量过多。")
         if (data.environments.size > Validate.MAX_ENVIRONMENTS) fail("环境记录超过 ${Validate.MAX_ENVIRONMENTS} 条。")
         data.places.forEach { Validate.id(it.id); Validate.name(it.name); Validate.coordinate(it.position) }
-        data.routes.forEach { Validate.id(it.id); Validate.name(it.name); Validate.route(it.points); if (it.waypoints.size > Validate.MAX_ROUTE_POINTS) fail("途经点过多。"); it.waypoints.forEach(Validate::coordinate) }
+        data.routes.forEach { Validate.id(it.id); Validate.name(it.name); Validate.route(it.points); if (!app.geoshift.core.validStages(it.stages)) fail("路线分段设置无效。"); if (it.waypoints.size > Validate.MAX_ROUTE_POINTS) fail("途经点过多。"); it.waypoints.forEach(Validate::coordinate) }
         data.wifiPresets.forEach { Validate.id(it.id); Validate.name(it.name); Validate.wifi(it.ssid, it.bssid) }
         data.cellPresets.forEach { Validate.id(it.id); Validate.name(it.name); Validate.cell(it.cell) }
         data.environments.forEach { Validate.id(it.id); Validate.name(it.name); Validate.coordinate(it.position) }

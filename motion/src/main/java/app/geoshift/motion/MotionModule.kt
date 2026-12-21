@@ -362,12 +362,18 @@ class MotionModule : XposedModule() {
     private fun track(queue: Any, sensor: Sensor) {
         val h = handleOf(sensor)
         if (h < 0) return
-        synchronized(queues) {
+        val first = synchronized(queues) {
+            val empty = queues.isEmpty()
             queues.getOrPut(queue) { TrackedQueue() }.handles[h] = sensor.type
+            empty
         }
         idlePollMs = POLL_MS
         log(Log.INFO, TAG, "tracked sensor type=${sensor.type} in $processName")
         ensureTicker()
+        if (first) worker.post {
+            worker.removeCallbacks(tickRunnable)
+            tickRunnable.run()
+        }
     }
 
     private fun untrack(queue: Any, sensor: Sensor) {
@@ -399,14 +405,14 @@ class MotionModule : XposedModule() {
                     log(Log.INFO, TAG, "motion state in $processName: active=${next.active} foot=${next.foot} speed=${"%.2f".format(next.speed)} m/s todaySteps=${accumulator.todaySyntheticSteps}")
                 }
                 motion = next
-                idlePollMs = if (next.active || hasListeners) POLL_MS else (idlePollMs + 1500L).coerceAtMost(MAX_IDLE_POLL_MS)
+                idlePollMs = if (next.active || hasListeners) POLL_MS else (idlePollMs * 2).coerceAtMost(MAX_IDLE_POLL_MS)
             }
             val st = motion
             val effSpeed = st.effectiveSpeed
             val steps = accumulator.advance(nowMs, effSpeed, st.seed, localDayKey())
             if (steps > 0) emitSteps(steps)
             val delayMs = when {
-                effSpeed > 0.0 && CadenceModel.cadenceHz(effSpeed, st.seed, nowMs / 1000.0) > 0.0 -> STEP_TICK_MS
+                effSpeed > 0.0 && CadenceModel.cadenceHz(effSpeed, st.seed, nowMs / 1000.0) > 0.0 -> if (hasListeners) STEP_TICK_MS else 500L
                 st.active || hasListeners -> IDLE_TICK_MS
                 else -> idlePollMs
             }
@@ -493,7 +499,7 @@ class MotionModule : XposedModule() {
         const val SELF_GEOSHIFT = "app.geoshift"
         const val MIUI_STEPS_AUTHORITY = "com.miui.providers.steps"
         const val POLL_MS = 1500L
-        const val MAX_IDLE_POLL_MS = 10_000L
+        const val MAX_IDLE_POLL_MS = 15_000L
         const val STEP_TICK_MS = 100L
         const val IDLE_TICK_MS = 1500L
     }

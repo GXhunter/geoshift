@@ -20,8 +20,9 @@ import kotlin.math.min
  * With traffic on ([RouteAnchor.traffic]), intersections slow down at random and some stop for a red
  * light: the stop is a step in effort at that point, during which the distance stays put.
  */
-class RoutePlan(val id: String, val points: List<LatLon>) {
-    val open = Track(points, closed = false)
+class RoutePlan(val id: String, val points: List<LatLon>, val stages: List<RouteStage> = emptyList()) {
+    val contentHash by lazy { idOf(points) }
+    val open = Track(points, closed = false, stages = stages)
     /** Length of the open route in metres. */
     val total get() = open.length
 
@@ -30,7 +31,19 @@ class RoutePlan(val id: String, val points: List<LatLon>) {
     /** A loop drives back from the end to the start along a closing straight section. */
     fun track(repeat: Repeat): Track {
         if (repeat != Repeat.LOOP) return open
-        return closedTrack ?: Track(points, closed = true).also { closedTrack = it }
+        return closedTrack ?: Track(points, closed = true, stages = stages).also { closedTrack = it }
+    }
+
+    /** Nominal remaining time to the end of the current leg, including outstanding waits. */
+    fun remaining(anchor: RouteAnchor, paused: Boolean, nowMs: Long): Pair<Double, Long> {
+        val t = track(anchor.repeat)
+        if (anchor.speed <= 0 || t.length < 0.01) return 0.0 to 0L
+        val effort = effortAt(anchor, paused, nowMs)
+            ?: effortOf(anchor.repeat, anchor.speed, anchor.distance, anchor.traffic)
+        val totalEffort = t.pace(anchor.speed, anchor.traffic).total
+        val leg = if (anchor.repeat == Repeat.ONCE) 1.0 else floor(effort / totalEffort) + 1
+        val remaining = leg * t.length - distanceOf(anchor.repeat, anchor.speed, effort, anchor.traffic)
+        return max(0.0, remaining) to kotlin.math.ceil(max(0.0, leg * totalEffort - effort) / anchor.speed).toLong()
     }
 
     /** Distance played (unrolled) at [nowMs] from an anchor; [paused] freezes it. */
@@ -80,7 +93,7 @@ class RoutePlan(val id: String, val points: List<LatLon>) {
 
     /** Whether effort [e] falls inside a red-light wait. */
     fun waitingAt(repeat: Repeat, v: Double, e: Double, traffic: Long?): Boolean {
-        if (traffic == null || e <= 0) return false
+        if ((traffic == null && stages.isEmpty()) || e <= 0) return false
         val t = track(repeat)
         if (t.length < 0.01) return false
         val p = t.pace(v, traffic)
@@ -193,7 +206,7 @@ class RoutePlan(val id: String, val points: List<LatLon>) {
 }
 
 /** A polyline with duplicate points removed; closed tracks end where they start. */
-class Track(src: List<LatLon>, closed: Boolean) {
+class Track(src: List<LatLon>, closed: Boolean, internal val stages: List<RouteStage> = emptyList()) {
     val points: List<LatLon>
     val cumulative: DoubleArray
     val bearings: DoubleArray
@@ -307,6 +320,7 @@ class Track(src: List<LatLon>, closed: Boolean) {
     class Pace internal constructor(t: Track, val v: Double, val traffic: Long? = null) {
         private val x: DoubleArray
         private val g: DoubleArray
+        private val scale: DoubleArray
         /** Effort on arriving at each knot, and on leaving it (after any red-light wait there). */
         private val arrive: DoubleArray
         private val leave: DoubleArray
@@ -359,7 +373,11 @@ class Track(src: List<LatLon>, closed: Boolean) {
                     }
                 }
             }
-            stops = waits
+            val sections = t.stages.takeIf { v > 0 && validStages(it) }.orEmpty()
+            for (stage in sections) if (stage.seconds > 0) {
+                waits.add(length * stage.end / 100 to stage.seconds.toDouble())
+            }
+            stops = waits.sortedBy { it.first }
             val knots = ArrayList<Double>(2 + dips.size * 3)
             knots.add(0.0); knots.add(length)
             for (d in dips) {
@@ -367,10 +385,17 @@ class Track(src: List<LatLon>, closed: Boolean) {
                 knots.add(d.at.coerceIn(0.0, length))
                 knots.add(d.right.coerceIn(0.0, length))
             }
+            for (stage in sections) knots.add(length * stage.end / 100)
             knots.sort()
             val unique = ArrayList<Double>(knots.size)
             for (k in knots) if (unique.isEmpty() || k - unique.last() > 1e-6) unique.add(k)
             x = unique.toDoubleArray()
+            // Scale each interval separately so a speed change does not skew the preceding section.
+            var section = 0
+            scale = DoubleArray(x.size) { i ->
+                while (section < sections.size && x[i] >= length * sections[section].end / 100 - 1e-6) section++
+                sections.getOrNull(section)?.let { it.kmh / 3.6 / v } ?: 1.0
+            }
             g = DoubleArray(x.size)
             dips.sortBy { it.left }
             var span = 0.0
@@ -395,7 +420,7 @@ class Track(src: List<LatLon>, closed: Boolean) {
             arrive = DoubleArray(x.size)
             leave = DoubleArray(x.size)
             for (i in x.indices) {
-                if (i > 0) arrive[i] = leave[i - 1] + pieceEffort(x[i] - x[i - 1], g[i - 1], g[i], x[i] - x[i - 1])
+                if (i > 0) arrive[i] = leave[i - 1] + pieceEffort(x[i] - x[i - 1], g[i - 1], g[i], x[i] - x[i - 1]) / scale[i - 1]
                 leave[i] = arrive[i] + hold[i]
             }
             total = if (x.isEmpty()) 0.0 else leave.last()
@@ -427,7 +452,7 @@ class Track(src: List<LatLon>, closed: Boolean) {
             val i = piece(x, pos)
             val h = x[i + 1] - x[i]
             val f = if (h <= 0) 0.0 else ((pos - x[i]) / h).coerceIn(0.0, 1.0)
-            return g[i] + (g[i + 1] - g[i]) * f
+            return (g[i] + (g[i + 1] - g[i]) * f) * scale[i]
         }
 
         /** Effort from the start to [pos] metres (past any wait at [pos] when [afterWait] is true, else before it). */
@@ -437,7 +462,7 @@ class Track(src: List<LatLon>, closed: Boolean) {
             if (pos >= x.last()) return if (afterWait) total else arrive.last()
             val i = piece(x, pos)
             if (!afterWait && pos == x[i]) return arrive[i]
-            return leave[i] + pieceEffort(pos - x[i], g[i], g[i + 1], x[i + 1] - x[i])
+            return leave[i] + pieceEffort(pos - x[i], g[i], g[i + 1], x[i + 1] - x[i]) / scale[i]
         }
 
         /** Metres from the start after [effort]. */
@@ -447,7 +472,7 @@ class Track(src: List<LatLon>, closed: Boolean) {
             if (effort >= total) return x.last()
             val i = lastAtMost(arrive, effort)
             if (effort < leave[i] || i >= x.size - 1) return x[i] // Waiting at a red light.
-            return x[i] + pieceDistance(effort - leave[i], g[i], g[i + 1], x[i + 1] - x[i])
+            return x[i] + pieceDistance((effort - leave[i]) * scale[i], g[i], g[i + 1], x[i + 1] - x[i])
         }
 
         /** Whether [effort] falls inside a red-light wait. */

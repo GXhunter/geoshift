@@ -26,6 +26,20 @@ object Nmea {
         val talker = line.substring(1, 3)
         val type = line.substring(3, 6)
         val constellation = constellationOf(talker)
+        // An environment can have visible satellites without a GNSS fix. Keep GSV and time,
+        // but do not report position, velocity or dilution values from the simulated map point.
+        if (sky.none { it.used }) {
+            val invalid = when (type) {
+                "GGA" -> "\$${talker}GGA,${time(fix)},,,,,0,00,,,,,,,"
+                "GNS" -> "\$${talker}GNS,${time(fix)},,,,,NNNN,00,,,,,,V"
+                "RMC" -> "\$${talker}RMC,${time(fix)},V,,,,,,,${date(fix)},,,N"
+                "GLL" -> "\$${talker}GLL,,,,,${time(fix)},V,N"
+                "VTG" -> "\$${talker}VTG,,T,,M,,N,,K,N"
+                "GSA" -> if (constellation < 0) return emptyList() else "\$${talker}GSA,A,1" + ",".repeat(15)
+                else -> null
+            }
+            if (invalid != null) return listOf(withChecksum(invalid))
+        }
         val body = when (type) {
             "GGA" -> gga(talker, fix, sky)
             "RMC" -> rmc(talker, fix)

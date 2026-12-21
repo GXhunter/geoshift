@@ -376,6 +376,9 @@ fun SettingsScreen(
                             SettingRow("外观", null, icon = Icons.Rounded.Palette,
                                 value = st.theme.label, onClick = { choice = "theme" })
                             RowDivider()
+                            SettingRow("清理地图内存缓存", "地址、规划路线和海拔，不影响收藏", icon = Icons.Rounded.DeleteForever,
+                                onClick = { vm.run("地图内存缓存已清理") { clearMapMemory() } })
+                            RowDivider()
                             SettingRow("低性能模式", "减少动画、地图刷新和传感器使用", icon = Icons.Rounded.BatterySaver,
                                 checked = st.lowPerformanceMode, onCheckedChange = { on -> set(null) { it.copy(lowPerformanceMode = on) } })
                             RowDivider()
@@ -424,6 +427,8 @@ fun SettingsScreen(
                         }
                         SectionTitle(if (last > 0) "备份 · ${app.geoshift.ui.components.formatTime(last)} 已校验" else "备份与恢复")
                         SettingGroup {
+                            HistorySettings(vm)
+                            RowDivider()
                             SettingRow("导出备份", "压缩记录与外观偏好，不含 Key", icon = Icons.Rounded.Upload, onClick = onExport)
                             RowDivider()
                             SettingRow("导入备份", "预览并选择恢复内容", icon = Icons.Rounded.Download, onClick = onImport)
@@ -559,7 +564,7 @@ fun SettingsScreen(
         "logs" -> ConfirmDialog("清除诊断日志", "确定清空所有诊断日志吗？", confirm = "清除", onDismiss = { confirm = null }) {
             vm.run("日志已清除") { clearLogs() }
         }
-        "all" -> ConfirmDialog("清除全部数据", "将停止模拟，并删除所有收藏位置、路线、预设、环境记录、回收站和日志。此操作无法撤销。", confirm = "全部清除", danger = true,
+        "all" -> ConfirmDialog("清除全部数据", "将停止模拟，并删除所有收藏位置、路线、预设、环境记录、回收站、本机备份和日志。此操作无法撤销。", confirm = "全部清除", danger = true,
             onDismiss = { confirm = null }) { vm.run("全部数据已清除") { clearAll() } }
     }
     text?.let { (title, body) ->

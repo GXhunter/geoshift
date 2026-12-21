@@ -20,7 +20,7 @@ import android.os.Looper;
 import android.telephony.CellInfo;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
-import android.util.Log;
+import android.os.Build;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -31,43 +31,75 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.Executor;
 
-/** Plain app (no LSPosed scope) that reads every location clue an app SDK would use and logs it. */
+/** Plain app (no LSPosed scope) that reads every location clue an app SDK would use. */
 public class ProbeActivity extends Activity {
-    private static final String TAG = "GEOPROBE";
+    private final List<Runnable> cleanup = new java.util.ArrayList<>();
+    private String summary = "";
+
+    private void stopSampling() {
+        running = false;
+        handler.removeCallbacksAndMessages(null);
+        for (Runnable action : cleanup) {
+            try { action.run(); } catch (RuntimeException ignored) { }
+        }
+        cleanup.clear();
+    }
+
+    @Override protected void onStop() {
+        if (running) {
+            stopSampling();
+            view.setText("检测已暂停，请重新检测");
+        }
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        stopSampling();
+        super.onDestroy();
+    }
     private static final String PI_ACTION = "test.probe.LOCATION";
     private final Map<String, String> results = new TreeMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Executor main = handler::post;
+    private int generation;
     private TextView view;
     private int gnssCallbacks, nmeaCount, measurementCount, navCount, bleResults;
     private final java.util.Set<String> bleDevices = new java.util.TreeSet<>();
-    private android.bluetooth.le.ScanCallback bleCallback;
+
     private String measurementSample = "";
     private String gnssSummary = "无回调", nmeaSample = "";
-    private String report = "";
     private boolean running;
-    private static final String[] PERMISSIONS = {
+    private static String[] permissions() {
+        List<String> list = new java.util.ArrayList<>(List.of(
             android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION,
-            android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.NEARBY_WIFI_DEVICES,
-            android.Manifest.permission.BLUETOOTH_SCAN};
+            android.Manifest.permission.READ_PHONE_STATE,
+            android.Manifest.permission.BLUETOOTH_SCAN));
+        if (Build.VERSION.SDK_INT >= 33) list.add(android.Manifest.permission.NEARBY_WIFI_DEVICES);
+        return list.toArray(new String[0]);
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         int pad = (int) (12 * getResources().getDisplayMetrics().density);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad * 3, pad, pad);
+        getWindow().setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom);
+            return insets;
+        });
         LinearLayout bar = new LinearLayout(this);
         Button copy = new Button(this);
-        copy.setText("复制结果");
+        copy.setText("复制脱敏摘要");
         copy.setOnClickListener(v -> {
-            if (report.isEmpty()) { Toast.makeText(this, "还在采集", Toast.LENGTH_SHORT).show(); return; }
-            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("GeoProbe", report));
+            if (summary.isEmpty()) { Toast.makeText(this, "请先完成检测", Toast.LENGTH_SHORT).show(); return; }
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("GeoProbe", summary));
             Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
         });
         Button again = new Button(this);
         again.setText("重新检测");
-        again.setOnClickListener(v -> { if (!running) recreate(); });
+        again.setOnClickListener(v -> { if (!running) run(); });
         bar.addView(copy);
         bar.addView(again);
         root.addView(bar);
@@ -75,10 +107,10 @@ public class ProbeActivity extends Activity {
         view.setTextIsSelectable(true);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
-        root.addView(scroll);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         java.util.List<String> missing = new java.util.ArrayList<>();
-        for (String p : PERMISSIONS) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) missing.add(p);
+        for (String p : permissions()) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) missing.add(p);
         if (missing.isEmpty()) run();
         else requestPermissions(missing.toArray(new String[0]), 1);
     }
@@ -86,6 +118,28 @@ public class ProbeActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] grants) {
         super.onRequestPermissionsResult(code, perms, grants);
         run();
+    }
+
+    private static String label(String key) {
+        if (key.startsWith("wifi.capabilities.")) return "网络属性";
+        return switch (key) {
+            case "device" -> "设备";
+            case "permissionsDenied" -> "未授权权限";
+            case "gnss" -> "卫星状态";
+            case "gnssRaw" -> "原始测量";
+            case "nmea" -> "NMEA 报文";
+            case "wifi.scan", "ble.scan" -> "扫描结果";
+            case "wifi.connection" -> "当前连接";
+            case "wifi.networkCallback" -> "网络回调";
+            case "cell.callback" -> "小区回调";
+            case "cell.requestUpdate" -> "主动刷新";
+            case "cell.serviceStateCallback" -> "服务状态回调";
+            case "cell.getAllCellInfo" -> "全部小区";
+            case "cell.getCellLocation" -> "小区位置";
+            case "cell.getServiceState" -> "服务状态";
+            case "detect.geoshiftGet" -> "模块查询";
+            default -> key.substring(key.lastIndexOf('.') + 1);
+        };
     }
 
     private static String loc(Location l) {
@@ -96,7 +150,7 @@ public class ProbeActivity extends Activity {
     }
 
     private void put(String key, String value) {
-        results.put(key, value);
+        if (running) results.put(key, value);
     }
 
     private static String wifiInfo(WifiInfo info) {
@@ -110,11 +164,21 @@ public class ProbeActivity extends Activity {
         return value;
     }
 
-    @SuppressWarnings({"MissingPermission", "deprecation"})
+    @SuppressWarnings({"MissingPermission", "deprecation", "UnspecifiedRegisterReceiverFlag"})
     private void run() {
+        stopSampling();
+        results.clear();
+        gnssCallbacks = nmeaCount = measurementCount = navCount = bleResults = 0;
+        bleDevices.clear();
+        gnssSummary = "无回调";
+        measurementSample = nmeaSample = summary = "";
         running = true;
+        final int session = ++generation;
+        Executor main = task -> handler.post(() -> {
+            if (running && session == generation) task.run();
+        });
         StringBuilder denied = new StringBuilder();
-        for (String p : PERMISSIONS) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+        for (String p : permissions()) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             denied.append(p.substring(p.lastIndexOf('.') + 1)).append(' ');
         put("0.device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " Android " + android.os.Build.VERSION.RELEASE
                 + " " + android.os.Build.DISPLAY);
@@ -127,25 +191,37 @@ public class ProbeActivity extends Activity {
             final String key = "2.listener." + p;
             put(key, "no callback");
             try {
-                lm.requestLocationUpdates(p, 500, 0, (LocationListener) l -> put(key, loc(l)), Looper.getMainLooper());
+                LocationListener listener = l -> { if (session == generation) put(key, loc(l)); };
+                lm.requestLocationUpdates(p, 500, 0, listener, Looper.getMainLooper());
+                cleanup.add(() -> lm.removeUpdates(listener));
             } catch (Throwable e) { put(key, "ERR " + e); }
         }
         put("3.current.gps", "no callback");
-        try { lm.getCurrentLocation("gps", null, main, l -> put("3.current.gps", loc(l))); } catch (Throwable e) { put("3.current.gps", "ERR " + e); }
+        android.os.CancellationSignal cancellation = new android.os.CancellationSignal();
+        cleanup.add(cancellation::cancel);
+        try { lm.getCurrentLocation("gps", cancellation, main, l -> put("3.current.gps", loc(l))); } catch (Throwable e) { put("3.current.gps", "ERR " + e); }
         put("4.pendingIntent.gps", "no callback");
         try {
-            registerReceiver(new BroadcastReceiver() {
+            BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent i) {
-                    Location l = i.getParcelableExtra(LocationManager.KEY_LOCATION_CHANGED, Location.class);
+                    Location l = Build.VERSION.SDK_INT >= 33
+                            ? i.getParcelableExtra(LocationManager.KEY_LOCATION_CHANGED, Location.class)
+                            : i.getParcelableExtra(LocationManager.KEY_LOCATION_CHANGED);
                     if (l != null) put("4.pendingIntent.gps", loc(l));
                 }
-            }, new IntentFilter(PI_ACTION), Context.RECEIVER_EXPORTED);
+            };
+            IntentFilter filter = new IntentFilter(PI_ACTION);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(receiver, filter, "test.probe.INTERNAL", handler); // API 31–32 use a signature permission.
+            cleanup.add(() -> unregisterReceiver(receiver));
             PendingIntent pi = PendingIntent.getBroadcast(this, 1, new Intent(PI_ACTION).setPackage(getPackageName()),
                     PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            cleanup.add(pi::cancel);
             lm.requestLocationUpdates("gps", 500, 0, pi);
+            cleanup.add(() -> lm.removeUpdates(pi));
         } catch (Throwable e) { put("4.pendingIntent.gps", "ERR " + e); }
         try {
-            lm.registerGnssStatusCallback(main, new GnssStatus.Callback() {
+            GnssStatus.Callback status = new GnssStatus.Callback() {
                 @Override public void onSatelliteStatusChanged(GnssStatus s) {
                     gnssCallbacks++;
                     int used = 0;
@@ -153,55 +229,45 @@ public class ProbeActivity extends Activity {
                     gnssSummary = "sats=" + s.getSatelliteCount() + " used=" + used + " firstSvid=" + (s.getSatelliteCount() > 0 ? s.getSvid(0) : -1)
                             + " firstCn0=" + (s.getSatelliteCount() > 0 ? s.getCn0DbHz(0) : -1);
                 }
-            });
-            lm.addNmeaListener(main, (OnNmeaMessageListener) (msg, ts) -> {
+            };
+            lm.registerGnssStatusCallback(main, status);
+            cleanup.add(() -> lm.unregisterGnssStatusCallback(status));
+            OnNmeaMessageListener nmea = (msg, ts) -> {
                 nmeaCount++;
                 if (msg.contains("GGA") || nmeaSample.isEmpty()) nmeaSample = msg.trim();
-            });
+            };
+            lm.addNmeaListener(main, nmea);
+            cleanup.add(() -> lm.removeNmeaListener(nmea));
         } catch (Throwable e) { put("5.gnss", "ERR " + e); }
         try {
-            lm.registerGnssMeasurementsCallback(main, new android.location.GnssMeasurementsEvent.Callback() {
+            android.location.GnssMeasurementsEvent.Callback measurements = new android.location.GnssMeasurementsEvent.Callback() {
                 @Override public void onGnssMeasurementsReceived(android.location.GnssMeasurementsEvent e) {
                     measurementCount++;
                     measurementSample = "n=" + e.getMeasurements().size() + " clockBias=" + e.getClock().getFullBiasNanos();
                 }
-            });
-            lm.registerGnssNavigationMessageCallback(main, new android.location.GnssNavigationMessage.Callback() {
+            };
+            lm.registerGnssMeasurementsCallback(main, measurements);
+            cleanup.add(() -> lm.unregisterGnssMeasurementsCallback(measurements));
+            android.location.GnssNavigationMessage.Callback navigation = new android.location.GnssNavigationMessage.Callback() {
                 @Override public void onGnssNavigationMessageReceived(android.location.GnssNavigationMessage m) { navCount++; }
-            });
+            };
+            lm.registerGnssNavigationMessageCallback(main, navigation);
+            cleanup.add(() -> lm.unregisterGnssNavigationMessageCallback(navigation));
         } catch (Throwable e) { put("5.gnssRaw", "ERR " + e); }
 
-        // Google Play services fused location (what FusedLocationProviderClient-based SDKs see).
-        try {
-            com.google.android.gms.location.FusedLocationProviderClient f =
-                    com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this);
-            put("10.gms.last", "no callback");
-            f.getLastLocation().addOnCompleteListener(t -> put("10.gms.last", t.isSuccessful() ? loc(t.getResult()) : "ERR " + t.getException()));
-            put("10.gms.currentHigh", "no callback");
-            f.getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, null)
-                    .addOnCompleteListener(t -> put("10.gms.currentHigh", t.isSuccessful() ? loc(t.getResult()) : "ERR " + t.getException()));
-            put("10.gms.currentBalanced", "no callback");
-            f.getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-                    .addOnCompleteListener(t -> put("10.gms.currentBalanced", t.isSuccessful() ? loc(t.getResult()) : "ERR " + t.getException()));
-            put("10.gms.updates", "no callback");
-            f.requestLocationUpdates(new com.google.android.gms.location.LocationRequest.Builder(
-                    com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 1000).build(),
-                    new com.google.android.gms.location.LocationCallback() {
-                        @Override public void onLocationResult(com.google.android.gms.location.LocationResult r) {
-                            put("10.gms.updates", loc(r.getLastLocation()));
-                        }
-                    }, Looper.getMainLooper());
-        } catch (Throwable e) { put("10.gms.last", "ERR " + e); }
         // Bluetooth LE scan: beacons nearby are a location clue for SDKs.
         try {
             android.bluetooth.le.BluetoothLeScanner scanner = getSystemService(android.bluetooth.BluetoothManager.class).getAdapter().getBluetoothLeScanner();
-            bleCallback = new android.bluetooth.le.ScanCallback() {
-                @Override public void onScanResult(int type, android.bluetooth.le.ScanResult r) { bleResults++; bleDevices.add(r.getDevice().getAddress()); }
+            android.bluetooth.le.ScanCallback bleCallback = new android.bluetooth.le.ScanCallback() {
+                @Override public void onScanResult(int type, android.bluetooth.le.ScanResult r) { if (!running || session != generation) return; bleResults++; bleDevices.add(r.getDevice().getAddress()); }
                 @Override public void onBatchScanResults(List<android.bluetooth.le.ScanResult> rs) { for (android.bluetooth.le.ScanResult r : rs) onScanResult(0, r); }
-                @Override public void onScanFailed(int code) { put("11.ble.scan", "FAILED " + code); }
+                @Override public void onScanFailed(int code) { if (session == generation) put("11.ble.scan", "FAILED " + code); }
             };
             if (scanner == null) put("11.ble.scan", "no scanner (Bluetooth off?)");
-            else scanner.startScan(bleCallback);
+            else {
+                scanner.startScan(bleCallback);
+                cleanup.add(() -> scanner.stopScan(bleCallback));
+            }
         } catch (Throwable e) { put("11.ble.scan", "ERR " + e); }
 
         // Detection test: can an ordinary app find Geoshift through its command channel?
@@ -215,7 +281,9 @@ public class ProbeActivity extends Activity {
         TelephonyManager tm = getSystemService(TelephonyManager.class);
         put("8.cell.callback", "no callback");
         try {
-            tm.registerTelephonyCallback(main, new CellCallback());
+            CellCallback cell = new CellCallback();
+            tm.registerTelephonyCallback(main, cell);
+            cleanup.add(() -> tm.unregisterTelephonyCallback(cell));
         } catch (Throwable e) { put("8.cell.callback", "ERR " + e); }
         put("8.cell.requestUpdate", "no callback");
         try {
@@ -227,17 +295,19 @@ public class ProbeActivity extends Activity {
         put("7.wifi.networkCallback", "no callback");
         try {
             android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
-            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(),
-                    new android.net.ConnectivityManager.NetworkCallback(android.net.ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
+            android.net.ConnectivityManager.NetworkCallback callback = new android.net.ConnectivityManager.NetworkCallback(android.net.ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
                         @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities nc) {
+                            if (session != generation) return;
                             Object info = nc.getTransportInfo();
                             if (info instanceof WifiInfo) put("7.wifi.networkCallback", wifiInfo((WifiInfo) info));
                             else put("7.wifi.networkCallback", "transportInfo=" + info);
                         }
-                    });
+                    };
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), callback, handler);
+            cleanup.add(() -> cm.unregisterNetworkCallback(callback));
         } catch (Throwable e) { put("7.wifi.networkCallback", "ERR " + e); }
         handler.postDelayed(() -> finish(lm, wifi, tm), 15000);
-        view.setText("采集中，15 秒…");
+        view.setText(R.string.sampling);
     }
 
     private class CellCallback extends TelephonyCallback implements TelephonyCallback.CellInfoListener, TelephonyCallback.ServiceStateListener {
@@ -247,7 +317,9 @@ public class ProbeActivity extends Activity {
 
     private static String serviceCells(android.telephony.ServiceState state) {
         if (state == null) return "null";
-        StringBuilder b = new StringBuilder("op=" + state.getOperatorNumeric());
+        StringBuilder b = new StringBuilder();
+        try { b.append("op=").append(state.getOperatorNumeric()); }
+        catch (SecurityException denied) { return "权限不足"; }
         for (android.telephony.NetworkRegistrationInfo n : state.getNetworkRegistrationInfoList()) {
             if (n.getCellIdentity() != null) b.append(" | ").append(n.getCellIdentity().toString().replaceAll("\\s+", " "));
         }
@@ -262,13 +334,12 @@ public class ProbeActivity extends Activity {
         return b.length() > 400 ? b.substring(0, 400) : b.toString();
     }
 
-    @SuppressWarnings({"MissingPermission", "deprecation"})
+    @SuppressWarnings({"MissingPermission", "deprecation", "UnspecifiedRegisterReceiverFlag"})
     private void finish(LocationManager lm, WifiManager wifi, TelephonyManager tm) {
-        put("5.gnss", "callbacks=" + gnssCallbacks + " " + gnssSummary);
+        if (!results.containsKey("5.gnss")) put("5.gnss", "callbacks=" + gnssCallbacks + " " + gnssSummary);
         put("6.nmea", "count=" + nmeaCount + " sample=" + nmeaSample);
         if (!results.containsKey("11.ble.scan")) {
             put("11.ble.scan", "results=" + bleResults + " devices=" + bleDevices.size() + " " + bleDevices);
-            try { getSystemService(android.bluetooth.BluetoothManager.class).getAdapter().getBluetoothLeScanner().stopScan(bleCallback); } catch (Throwable ignored) {}
         }
         if (!results.containsKey("5.gnssRaw")) put("5.gnssRaw", "measurements=" + measurementCount + " " + measurementSample + " navMessages=" + navCount);
         try {
@@ -297,15 +368,32 @@ public class ProbeActivity extends Activity {
         for (String p : new String[]{"gps", "network", "fused"}) {
             try { put("9.lastAfter." + p, loc(lm.getLastKnownLocation(p))); } catch (Throwable e) { put("9.lastAfter." + p, "ERR " + e); }
         }
-        StringBuilder all = new StringBuilder();
-        for (Map.Entry<String, String> e : results.entrySet()) {
-            String line = e.getKey() + " = " + e.getValue();
-            Log.i(TAG, line);
-            all.append(line).append('\n');
+        stopSampling();
+        String[] groups = {"设备与权限", "缓存位置", "连续定位", "单次定位", "广播定位", "卫星", "卫星报文", "无线网络", "基站", "检测后位置", "", "蓝牙", "模块响应"};
+        StringBuilder all = new StringBuilder("详细报告含位置与设备信息，仅在本机查看。\n");
+        StringBuilder safe = new StringBuilder("GeoProbe · 检测摘要\n");
+        for (int group = 0; group < groups.length; group++) {
+            if (groups[group].isEmpty()) continue;
+            String title = "\n【" + groups[group] + "】\n";
+            all.append(title);
+            safe.append(title);
+            for (Map.Entry<String, String> entry : results.entrySet()) {
+                if (!entry.getKey().startsWith(group + ".")) continue;
+                String key = entry.getKey().substring(entry.getKey().indexOf('.') + 1);
+                String value = entry.getValue();
+                all.append(label(key)).append(" · ").append(value.equals("no callback") ? "无回调" : value.equals("none") ? "无" : value).append('\n');
+                String status = value.startsWith("ERR") || value.startsWith("FAILED") ? "调用失败"
+                        : value.equals("no callback") || value.equals("null") || value.startsWith("no scanner")
+                        || value.startsWith("results=0 ") || value.startsWith("measurements=0 ") || value.startsWith("callbacks=0 ") || value.startsWith("count=0 ") ? "无数据"
+                        : value.equals("权限不足") ? value
+                        : key.equals("permissionsDenied") ? ("none".equals(value) ? "均已授权" : "部分未授权")
+                        : "已返回";
+                safe.append(label(key))
+                        .append(" · ").append(status).append('\n');
+            }
         }
-        Log.i(TAG, "DONE");
-        report = all.toString();
-        running = false;
+        summary = safe.toString();
         view.setText(all);
+        view.setScrollY(0);
     }
 }
