@@ -30,17 +30,25 @@ internal data class CellDraft(
             bandwidth = next.bandwidthOptions(ch).lastOrNull(), pci = "0")
     }
 
-    val widths get() = type.bandwidthOptions(channel.toIntOrNull() ?: -1)
+    val channelNumber = channel.trim().toIntOrNull()
+    val widths get() = type.bandwidthOptions(channelNumber ?: -1)
     val selectedWidth get() = when {
         bandwidth == null -> null
-        source.type == type && source.channel == channel.toIntOrNull() && source.bandwidthKhz == bandwidth -> bandwidth
+        source.type == type && source.channel == channelNumber && source.bandwidthKhz == bandwidth -> bandwidth
         else -> widths.lastOrNull { it <= bandwidth } ?: widths.firstOrNull()
     }
+
+    val broadcastPlmn: String
+        get() = if (serving && type == source.type && cid.trim().toLongOrNull() == source.cid &&
+            mcc.trim() == source.mcc && mnc.trim() == source.mnc) source.validBroadcast else ""
 
     fun build(): CellSpec {
         fun number(value: String, label: String): Int =
             value.trim().toIntOrNull()?.takeIf { it >= 0 } ?: fail("请填写有效的$label。")
-        val preserve = !serving && !source.registered && source.type == type
+        val frequency = channelNumber?.takeIf { it >= 0 } ?: fail("请填写有效的频点。")
+        val physicalId = if (type == CellType.GSM) 0 else number(pci, "PCI")
+        val preserve = !serving && source.type == type && (!source.registered ||
+            (source.validBroadcast.isNotEmpty() && frequency == source.channel && physicalId == source.pci))
         val timing = if (!serving || ta.isBlank()) null else
             type.validTa(number(ta, "TA")) ?: fail("TA 超出 $type 范围。")
         val id = when {
@@ -50,13 +58,13 @@ internal data class CellDraft(
         val cell = CellSpec(
             type = type, registered = serving,
             mcc = if (serving) mcc.trim() else if (preserve) source.mcc else "",
-            mnc = if (serving) mnc.trim() else if (preserve) source.mnc else "",
+            mnc = if (serving) mnc.trim() else if (preserve) source.withRegistration(false).mnc else "",
             area = if (serving) number(area, "区域码") else if (preserve) source.area else -1,
-            cid = id, pci = if (type == CellType.GSM) 0 else number(pci, "PCI"),
-            channel = number(channel, "频点"),
+            cid = id, pci = physicalId, channel = frequency,
             dbm = dbm.trim().toIntOrNull() ?: fail("请填写信号强度。"),
-            bandwidthKhz = if (serving) selectedWidth else if (preserve && channel.toIntOrNull() == source.channel) source.bandwidthKhz else null,
+            bandwidthKhz = if (serving) selectedWidth else if (preserve && frequency == source.channel) source.bandwidthKhz else null,
             timingAdvance = timing, quality = source.quality.takeIf { type == source.type },
+            broadcastPlmn = broadcastPlmn,
         )
         Validate.cell(cell)
         return cell

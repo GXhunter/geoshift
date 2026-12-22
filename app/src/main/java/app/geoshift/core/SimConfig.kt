@@ -209,6 +209,8 @@ data class CellSpec(
     /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
     val timingAdvance: Int? = null,
     val quality: CellQuality? = null,
+    // 共享小区回放时 mcc/mnc 使用注册网，另存原始广播值供核对。
+    val broadcastPlmn: String = "",
 )
 
 internal fun CellType.validBandwidth(khz: Int?): Int? =
@@ -222,9 +224,11 @@ internal fun CellType.validTa(value: Int?): Int? = value?.takeIf {
     }
 }
 
+internal val chinaMobileMncs = setOf("00", "02", "04", "07", "08")
+
 /** The UI and Android network state must resolve the same PLMN to the same name. */
 internal fun carrierName(mcc: String, mnc: String): String? = if (mcc != "460") null else when (mnc) {
-    "00", "02", "04", "07", "08" -> "中国移动"
+    in chinaMobileMncs -> "中国移动"
     "01", "06", "09" -> "中国联通"
     "03", "05", "11" -> "中国电信"
     "15" -> "中国广电"

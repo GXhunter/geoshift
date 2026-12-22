@@ -64,6 +64,18 @@ class CellDraftTest {
         assertEquals(old, CellDraft("旧预设", old).build())
     }
 
+    @Test fun paddedRadioInputsPreserveSharedIdentityAndBandwidth() {
+        val shared = full.build().copy(mnc = "11", broadcastPlmn = "46001", bandwidthKhz = 10000)
+        val draft = CellDraft(source = shared)
+        val padded = draft.copy(channel = " 1850 ", pci = " 8 ", mcc = " 460 ", mnc = " 11 ")
+        assertEquals(draft.widths, padded.widths)
+        assertEquals(shared, padded.build())
+        val neighbor = padded.copy(serving = false).build()
+        assertEquals(shared.withRegistration(false), neighbor)
+        assertEquals(neighbor, CellDraft(source = neighbor, channel = " 1850 ").build())
+        assertEquals(-1L, padded.copy(serving = false, pci = " 9 ").build().cid)
+    }
+
     @Test fun lteChannelDrivesBandFrequencyAndDuplex() {
         assertEquals("B3 · 1870 MHz · FDD", CellType.LTE.radioAt(1850)?.label())
         assertEquals("B39 · 1895 MHz · TDD", CellType.LTE.radioAt(38400)?.label())

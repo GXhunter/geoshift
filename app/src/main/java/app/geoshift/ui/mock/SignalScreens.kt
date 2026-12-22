@@ -81,6 +81,7 @@ import app.geoshift.data.Record
 import app.geoshift.data.UserError
 import app.geoshift.data.modeLabel
 import app.geoshift.data.cellGroup
+import app.geoshift.data.withRegistration
 import app.geoshift.data.wifiGroup
 import app.geoshift.data.ScanRow
 import app.geoshift.data.ScannedCell
@@ -571,7 +572,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         items(s.cellPresets, key = { it.id }) { p ->
             PresetItem(Icons.Rounded.CellTower, p.name,
                 "${if (p.cell.registered) "主小区" else "邻区"} · ${p.cell.type} · ${formatCellDetail(p.cell)}",
-                active = r.cellEnabled && r.cells.any { c -> p.cell.copy(registered = c.registered, timingAdvance = p.cell.timingAdvance.takeIf { c.registered }) == c },
+                active = r.cellEnabled && r.cells.any { c -> p.cell.withRegistration(c.registered) == c },
                 onApply = {
                     if (p.cell.registered) runWithCellCheck(listOf(p.cell)) {
                         vm.run("${p.name} 的基站设置已应用") { applyCellPreset(p.id) }
@@ -585,8 +586,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     if (groupOpen) GroupDialog(
         "组合主小区与邻区", "主小区", "邻区", s.cellPresets,
         remember(s.cellPresets, r.cells, pendingNeighbor) {
-            val current = r.cells.mapNotNull { c -> s.cellPresets.find { it.cell.copy(registered = c.registered,
-                timingAdvance = it.cell.timingAdvance.takeIf { c.registered }) == c }?.id }
+            val current = r.cells.mapNotNull { c -> s.cellPresets.find { it.cell.withRegistration(c.registered) == c }?.id }
             (current + listOfNotNull(pendingNeighbor)).distinct()
         },
         { "${if (it.cell.registered) "主小区" else "邻区"} · ${it.cell.type} · ${formatCellDetail(it.cell)}" },
