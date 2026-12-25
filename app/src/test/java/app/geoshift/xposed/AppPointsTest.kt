@@ -24,6 +24,12 @@ class AppPointsTest {
         assertEquals("main", c.route?.routeId)
     }
 
+    @Test fun scopeLeavesUnselectedAppsAloneAndRetainsMainForUnassigned() {
+        assertNull(AppScope.scoped(config, 12345, "test.outside"))
+        assertEquals(a, AppScope.scoped(config, 12345, "test.a")?.position)
+        assertSame(config, AppScope.scoped(config, 12345, "test.c"))
+    }
+
     @Test fun ignoresStaleInvalidAndDisabledAssignments() {
         for (c in listOf(config.copy(selectedOnly = false), config.copy(packages = emptyList()),
             config.copy(appPoints = mapOf("test.a" to LatLon(92.0, 2.0))), SimConfig.decode("{}"))) {
