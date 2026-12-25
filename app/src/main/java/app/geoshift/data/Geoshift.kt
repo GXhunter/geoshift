@@ -351,7 +351,8 @@ class Geoshift private constructor(context: Context) {
             gnssProfile = r.gnssProfile.takeIf { r.enabled },
             wifi = r.wifi.takeIf { r.wifiEnabled }, wifiScan = if (r.wifiEnabled) r.wifiScan else emptyList(),
             cells = if (r.cellEnabled) r.cells else emptyList(),
-            selectedOnly = s.onlySelected, packages = s.packages, fixedBearing = s.fixedBearing,
+            selectedOnly = s.onlySelected, packages = s.packages,
+            appPoints = if (s.onlySelected) s.appPoints else emptyMap(), fixedBearing = s.fixedBearing,
             autoAltitude = s.autoAltitude, resolvedElevation = resolvedElev, resolvedElevationPoint = resolvedPt,
             routeElevations = routeElevs,
         )
@@ -1320,6 +1321,10 @@ class Geoshift private constructor(context: Context) {
             Validate.inRange(next.autoCaptureDistanceMeters.toDouble(), 10.0, 5000.0, "移动距离阈值应为 10–5,000 米。")
             Validate.inRange(next.autoCaptureMaxRecords.toDouble(), 20.0, Validate.MAX_ENVIRONMENTS.toDouble(), "自动采集保留上限应为 20–${Validate.MAX_ENVIRONMENTS} 条。")
             Validate.packages(next.packages)
+            next.appPoints.forEach { (pkg, point) ->
+                if (pkg !in next.packages) fail("独立位置只能用于选中的应用。")
+                Validate.coordinate(point)
+            }
             if (next.backend != old.backend) {
                 if (running) fail("请先停止当前模拟。")
                 if (!next.xposed) store.updateRuntime { it.copy(wifiEnabled = false, cellEnabled = false) }

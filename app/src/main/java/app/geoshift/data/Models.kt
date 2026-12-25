@@ -87,6 +87,7 @@ data class Settings(
     /** Xposed: only these apps see the simulation. */
     val onlySelected: Boolean = false,
     val packages: List<String> = emptyList(),
+    val appPoints: Map<String, LatLon> = emptyMap(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val visualStyle: VisualStyle = VisualStyle.AURORA,
     val haptics: Boolean = true,
