@@ -47,6 +47,9 @@ suspend fun httpTextSuspend(
         }
     }
 
+internal fun areaText(url: String, authorization: String?): String =
+    httpTextSync(url, -1, 1024 * 1024, null, authorization = authorization) {}
+
 private inline fun httpTextSync(
     url: String,
     allowStatus: Int,
@@ -54,6 +57,7 @@ private inline fun httpTextSync(
     connRef: AtomicReference<HttpURLConnection?>?,
     connectMs: Int = 8000,
     readMs: Int = 15000,
+    authorization: String? = null,
     checkActive: () -> Unit,
 ): String {
     checkActive()
@@ -62,6 +66,11 @@ private inline fun httpTextSync(
             connectTimeout = connectMs
             readTimeout = readMs
             instanceFollowRedirects = false
+            if (authorization != null || url.startsWith("https://opencellid.org/")) useCaches = false
+            if (authorization != null) {
+                require(url.startsWith("https://api.wigle.net/"))
+                setRequestProperty("Authorization", authorization)
+            }
             setRequestProperty("User-Agent", "Geoshift/${BuildConfig.VERSION_NAME} (Android; app.geoshift; +https://github.com/languang666/geoshift)")
             setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5")
         }

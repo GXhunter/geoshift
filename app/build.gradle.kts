@@ -14,8 +14,8 @@ android {
         testInstrumentationRunner = "app.geoshift.data.StoreChecks"
         minSdk = 26
         targetSdk = 35
-        versionCode = 117
-        versionName = "3.12.1"
+        versionCode = 119
+        versionName = "3.13.0"
         // Native map code is per ABI. 64-bit ARM only (32-bit phones are no longer supported: it halves the map library);
         // build with -Pemulator to add x86_64 for the emulator.
         ndk {

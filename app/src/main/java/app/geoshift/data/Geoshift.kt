@@ -78,6 +78,7 @@ enum class RecordKind(val label: String) { PLACES("位置"), ROUTES("路线"), W
 class Geoshift private constructor(context: Context) {
     val app: Context = context.applicationContext
     val store = Store(app)
+    internal val autoArea = AutoArea()
     internal val history = LocalHistory(this)
     val bridge = FrameworkBridge(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -351,7 +352,8 @@ class Geoshift private constructor(context: Context) {
             gnssProfile = r.gnssProfile.takeIf { r.enabled },
             wifi = r.wifi.takeIf { r.wifiEnabled }, wifiScan = if (r.wifiEnabled) r.wifiScan else emptyList(),
             cells = if (r.cellEnabled) r.cells else emptyList(),
-            selectedOnly = s.onlySelected, packages = s.packages, fixedBearing = s.fixedBearing,
+            selectedOnly = s.onlySelected, packages = s.packages,
+            appPoints = if (s.onlySelected) s.appPoints else emptyMap(), fixedBearing = s.fixedBearing,
             autoAltitude = s.autoAltitude, resolvedElevation = resolvedElev, resolvedElevationPoint = resolvedPt,
             routeElevations = routeElevs,
         )
@@ -553,6 +555,7 @@ class Geoshift private constructor(context: Context) {
         if (p != null) {
             setLocation(p)
         } else if (!store.runtime.value.positionSet) {
+            if (autoArea.enabled.value.isNotEmpty()) fail("自动查询已开启，请先在地图选点。")
             val real = _realPosition.value ?: fail("请先在地图上点选一个位置。")
             setLocation(real)
         }
@@ -601,13 +604,21 @@ class Geoshift private constructor(context: Context) {
     fun start() {
         stopAutoCaptureForSimulation()
         val s = store.settings.value
+        val before = store.runtime.value
+        val target = if (before.routeMode) plan(before.routeId)?.points?.firstOrNull() ?: before.position else before.position
+        val lookup = if (!before.enabled && s.xposed && s.privacyAccepted && autoArea.enabled.value.isNotEmpty())
+            autoArea.prepare(target, Build.VERSION.SDK_INT) else null
         val now = SystemClock.elapsedRealtime()
-        store.updateRuntime { r ->
+        store.updateRuntime { current ->
+            if (lookup != null && (current != before || store.settings.value.backend != s.backend ||
+                    !store.settings.value.privacyAccepted)) fail("查询期间模拟状态已变化，请重新开始。")
+            val r = lookup?.invoke(current) ?: current
             _joystickGeneration.value++
             val routePlan = if (r.routeMode) plan(r.routeId) else null
+            val first = routePlan?.points?.firstOrNull() ?: r.position
+            if (lookup != null && first != target) fail("路线起点已变化，请重新开始。")
             val hash = routePlan?.contentHash.orEmpty()
             val anchor = if (r.routeMode) RouteAnchor(r.routeId, 0.0, now, s.speed, r.repeat, trafficSeed(s), hash, routePlan?.stages.orEmpty()) else null
-            val first = routePlan?.points?.firstOrNull() ?: r.position
             r.copy(enabled = true, paused = false, error = "", anchor = anchor, position = first, positionSet = true, progress = 0.0,
                 routeIndex = 0, noiseSeed = SecureRandom().nextLong())
         }
@@ -623,6 +634,7 @@ class Geoshift private constructor(context: Context) {
     }
 
     internal fun stopSimulationRuntime(error: String? = null) {
+        autoArea.cancel()
         store.updateSettings(::stopSatelliteSettings)
         store.updateRuntime {
             _joystickGeneration.value++
@@ -1320,6 +1332,10 @@ class Geoshift private constructor(context: Context) {
             Validate.inRange(next.autoCaptureDistanceMeters.toDouble(), 10.0, 5000.0, "移动距离阈值应为 10–5,000 米。")
             Validate.inRange(next.autoCaptureMaxRecords.toDouble(), 20.0, Validate.MAX_ENVIRONMENTS.toDouble(), "自动采集保留上限应为 20–${Validate.MAX_ENVIRONMENTS} 条。")
             Validate.packages(next.packages)
+            next.appPoints.forEach { (pkg, point) ->
+                if (pkg !in next.packages) fail("独立位置只能用于选中的应用。")
+                Validate.coordinate(point)
+            }
             if (next.backend != old.backend) {
                 if (running) fail("请先停止当前模拟。")
                 if (!next.xposed) store.updateRuntime { it.copy(wifiEnabled = false, cellEnabled = false) }
@@ -1328,6 +1344,7 @@ class Geoshift private constructor(context: Context) {
             nudgeMock = running && !next.xposed && (next.altitude != old.altitude || next.autoAltitude != old.autoAltitude)
             if (next.xposed) next else next.copy(gnss = false)
         }
+        if (privacyRevoked || !store.settings.value.xposed) autoArea.clear()
         if (privacyRevoked) {
             setAutoCapture(false)
             stop()
@@ -1343,6 +1360,7 @@ class Geoshift private constructor(context: Context) {
     }
 
     fun clearAll() {
+        autoArea.clear()
         history.clear()
         setAutoCapture(false)
         stop()

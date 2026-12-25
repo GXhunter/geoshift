@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object AppScope {
     private class Cache(val packages: List<String>, val set: Set<String>, val at: Long) {
-        val uids = ConcurrentHashMap<Int, Boolean>()
+        val uids = ConcurrentHashMap<Int, List<String>>()
     }
 
     @Volatile private var cache = Cache(emptyList(), emptySet(), 0L)
@@ -42,20 +42,31 @@ object AppScope {
 
     fun listed(c: SimConfig, packageName: String?) = packageName != null && packageName in current(c).set
 
-    fun listed(c: SimConfig, uid: Int): Boolean {
-        if (uid < 10000 || c.packages.isEmpty()) return false
+    fun scoped(c: SimConfig, uid: Int, pkg: String?): SimConfig? {
+        if (!c.selectedOnly) return c
+        if (!pkg.isNullOrEmpty() && c.appPoints.isNotEmpty())
+            return if (listed(c, pkg)) c.forPackage(pkg) else null
+        if (listed(c, pkg)) return c
+        val matched = matchedPackages(c, uid)
+        return if (matched.isEmpty()) null else c.forPackage(matched.singleOrNull())
+    }
+
+    fun listed(c: SimConfig, uid: Int): Boolean = matchedPackages(c, uid).isNotEmpty()
+
+    private fun matchedPackages(c: SimConfig, uid: Int): List<String> {
+        if (uid < 10000 || c.packages.isEmpty()) return emptyList()
         val cur = current(c)
         cur.uids[uid]?.let { return it }
-        val ctx = Contexts.get() ?: return false // Unknown yet: do not cache.
+        val ctx = Contexts.get() ?: return emptyList() // Unknown yet: do not cache.
         val token = Binder.clearCallingIdentity()
         val result = try {
             val pm = ctx.packageManager
             val names = pm.getPackagesForUid(uid)?.takeIf { it.isNotEmpty() }
                 ?: if (uid >= 100_000) pm.getPackagesForUid(uid % 100_000) else null
-            names?.any { it in cur.set } == true
+            names?.filter { it in cur.set }.orEmpty()
         } catch (e: Throwable) {
             Log.w("AppScope.listed($uid) failed", e)
-            return false
+            return emptyList()
         } finally {
             Binder.restoreCallingIdentity(token)
         }

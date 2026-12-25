@@ -2,7 +2,15 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.12.1 正式版](https://github.com/languang666/geoshift/releases/download/v3.12.1/Geoshift-3.12.1.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.13.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.13.0/Geoshift-3.13.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+
+## 3.13.0 更新了什么？
+
+- 在 Xposed 模式的「设置 → 模拟范围 → 仅选中的应用」中，勾选应用后点「设位置」，可以分别绑定不同的收藏点。绑定保存坐标副本。独立位置不跟随路线，其他已选应用仍跟随主位置。共享 UID 且无法识别包名时可能无法区分。基站和 Wi-Fi 共用。
+- 「控制台 → 在线查询附近基站和 Wi-Fi」使用打开窗口时的主位置。输入 [OpenCelliD](https://opencellid.org/) API Key 或 [WiGLE](https://wigle.net/account) API Name 和 Token，查询后预览，确认后才替换并开启对应模拟。仅查询一页，最多 50 条，缺失信号强度使用默认值。
+- 两个来源分别提供「开始模拟时自动查询并应用」开关，默认关闭。开启后，从停止状态启动单点或路线时按主位置或路线起点查询一次。自动查询不会覆盖手动载入的环境。任一启用来源失败或结果为空时，取消本次启动。切换至标准模式、关闭对应开关或进程结束时，清除自动查询凭据。
+- Android 8 和 9 会先过滤不支持的 NR 记录，再从可用小区中选择主小区。
+- 所选服务会收到查询区域及凭据，可能消耗配额。凭据不写入设置和备份。OpenCelliD 数据采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可。
 
 ## 3.12.1 更新了什么？
 
@@ -83,7 +91,7 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.12.1 发布页](https://github.com/languang666/geoshift/releases/tag/v3.12.1)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
+三个安装包都在 [3.13.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.13.0)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
 
 - **从 3.10.x 或 3.11.0 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
