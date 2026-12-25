@@ -247,22 +247,9 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
 
     /** Checks whether a direct/cached location call belongs to a selected app by UID or package name. */
     private fun isCallCovered(c: SimConfig, call: app.geoshift.xposed.Call): Boolean {
-        var uid: Int? = null
-        var pkg: String? = null
-        for (i in 0 until call.argCount) {
-            val a = call.arg(i) ?: continue
-            val cls = a.javaClass.name
-            if (cls.endsWith("CallerIdentity") || cls == "android.content.AttributionSource") {
-                if (uid == null) uid = Reflect.callOrNull(a, "getUid") as? Int
-                if (pkg == null) {
-                    pkg = ((Reflect.callOrNull(a, "getPackageName") as? String)
-                        ?: (Reflect.getOrNull(a, "mPackageName") as? String))?.takeIf { it.isNotEmpty() }
-                }
-                if (uid != null && pkg != null) break
-            }
-        }
-        val resolvedUid = uid ?: (Binder.getCallingUid().takeIf { it >= 10000 } ?: -1)
-        return AppScope.covers(c, resolvedUid, pkg)
+        val caller = LocationCompat.callerIdentity(call.args)
+        val uid = caller?.uid ?: (Binder.getCallingUid().takeIf { it >= 10000 } ?: -1)
+        return AppScope.covers(c, uid, caller?.packageName)
     }
 
     // ---- New listeners get a fix at once ------------------------------------------------------
@@ -447,7 +434,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
 
     private fun metaOf(manager: Any): ManagerMeta {
         managerMeta[manager]?.let { return it }
-        val name = (Reflect.getOrNull(manager, "mName") as? String).orEmpty()
+        val name = LocationCompat.providerName(manager)
         return ManagerMeta(name).also { if (name.isNotEmpty()) managerMeta[manager] = it }
     }
 

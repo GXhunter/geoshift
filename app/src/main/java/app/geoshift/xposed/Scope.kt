@@ -5,6 +5,7 @@ import android.os.IBinder
 import android.os.IInterface
 import android.os.SystemClock
 import app.geoshift.core.SimConfig
+import app.geoshift.xposed.system.LocationCompat
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -116,11 +117,12 @@ object CallbackOwners {
             if (Modifier.isAbstract(m.modifiers) || m.parameterTypes.none { IInterface::class.java.isAssignableFrom(it) }) continue
             try {
                 hooks.around(m, before = { call ->
-                    val uid = callerUid(call.args)
-                    val pkg = callerPackage(call.args)
+                    val caller = LocationCompat.callerIdentity(call.args)
+                    val uid = caller?.uid ?: Binder.getCallingUid()
+                    val pkg = caller?.packageName
                     for (a in call.args) if (a is IInterface) record(a, uid, pkg)
                 }, after = { call ->
-                    registered?.invoke(m, callerUid(call.args))
+                    registered?.invoke(m, LocationCompat.callerIdentity(call.args)?.uid ?: Binder.getCallingUid())
                 })
                 count++
             } catch (e: Throwable) {
@@ -128,31 +130,6 @@ object CallbackOwners {
             }
         }
         return count
-    }
-
-    /** The app behind a call: an AttributionSource / CallerIdentity argument if present, else the Binder caller. */
-    private fun callerUid(args: Array<Any?>): Int {
-        for (a in args) {
-            if (a == null) continue
-            val cls = a.javaClass.name
-            if (cls == "android.content.AttributionSource" || cls.endsWith("CallerIdentity")) {
-                (Reflect.callOrNull(a, "getUid") as? Int)?.let { return it }
-            }
-        }
-        return Binder.getCallingUid()
-    }
-
-    private fun callerPackage(args: Array<Any?>): String? {
-        for (a in args) {
-            if (a == null) continue
-            val cls = a.javaClass.name
-            if (cls == "android.content.AttributionSource" || cls.endsWith("CallerIdentity")) {
-                val pkg = (Reflect.callOrNull(a, "getPackageName") as? String)
-                    ?: (Reflect.getOrNull(a, "mPackageName") as? String)
-                if (!pkg.isNullOrEmpty()) return pkg
-            }
-        }
-        return null
     }
 
     private fun binderOf(proxy: Any?): IBinder? {
