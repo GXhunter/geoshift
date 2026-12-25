@@ -2,7 +2,13 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.12.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.12.0/Geoshift-3.12.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.12.1 正式版](https://github.com/languang666/geoshift/releases/download/v3.12.1/Geoshift-3.12.1.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+
+## 3.12.1 更新了什么？
+
+- 改进 Xposed 模式对部分定制系统的兼容性，支持更多定位服务名称和应用身份的读取方式。
+- 修正同一次调用中可能混用不同应用 UID 和包名的问题。
+- [一加 12 的反馈 #12](https://github.com/languang666/geoshift/issues/12) 仍待实机验证。使用 Xposed 模式的用户升级后请重启手机。
 
 ## 3.12.0 更新了什么？
 
@@ -77,7 +83,7 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.12.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.12.0)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
+三个安装包都在 [3.12.1 发布页](https://github.com/languang666/geoshift/releases/tag/v3.12.1)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
 
 - **从 3.10.x 或 3.11.0 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
