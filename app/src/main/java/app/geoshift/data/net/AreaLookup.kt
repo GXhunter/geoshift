@@ -16,7 +16,7 @@ internal data class AreaResult(val cells: List<ScannedCell> = emptyList(), val w
 
 internal object AreaLookup {
     fun query(point: LatLon, wifi: Boolean, name: String, key: String,
-              fetch: (String, String?) -> String = ::areaText): AreaResult {
+              sdk: Int = 35, fetch: (String, String?) -> String = ::areaText): AreaResult {
         Validate.coordinate(point)
         if (key.isBlank() || wifi && (name.isBlank() || ':' in name)) fail("请检查 API 凭据。")
         val delta = (if (wifi) 150.0 else 1000.0) / 111320.0
@@ -48,7 +48,7 @@ internal object AreaLookup {
                 row.str("frequency").toIntOrNull() ?: 0) ?: return@mapNotNull null
             ScannedWifi(ap.ssid, ap.bssid, ap.rssi, ap.frequency)
         }.distinctBy { it.bssid })
-        val cells = nearby.mapNotNull(::cell).distinctBy { listOf(it.type, it.mcc, it.mnc, it.area, it.cid) }
+        val cells = nearby.mapNotNull(::cell).filter { sdk >= 29 || it.type != "NR" }.distinctBy { listOf(it.type, it.mcc, it.mnc, it.area, it.cid) }
         return AreaResult(cells = cells.mapIndexed { i, c -> c.copy(registered = i == 0) })
     }
 

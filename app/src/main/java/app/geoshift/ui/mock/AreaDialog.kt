@@ -28,6 +28,8 @@ internal fun AreaDialog(point: LatLon, vm: AppViewModel, close: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
+    val auto = vm.engine.autoArea
+    val sources by auto.enabled.collectAsState()
     val current = result
     val ready = current != null && (current.wifi.isNotEmpty() || current.cells.isNotEmpty())
     AlertDialog(onDismissRequest = close, title = { Text("在线查询附近环境") },
@@ -35,11 +37,25 @@ internal fun AreaDialog(point: LatLon, vm: AppViewModel, close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Segmented(listOf("OpenCelliD", "WiGLE"), if (wifi) 1 else 0) { if (!busy) wifi = it == 1 }
                 Text(String.format(Locale.ROOT, "主位置快照  %.5f, %.5f", point.lat, point.lon))
-                Text("查询会向所选服务发送该点周围的范围及凭据，可能消耗配额。密钥仅在本次窗口使用。")
+                Text("查询会向所选服务发送该点周围的范围及凭据，可能消耗配额。默认关闭窗口即清除密钥。")
                 if (wifi) OutlinedTextField(name, { name = it }, label = { Text("API Name") },
                     singleLine = true, enabled = !busy)
                 OutlinedTextField(key, { key = it }, label = { Text(if (wifi) "API Token" else "API Key") },
                     singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("开始模拟时自动查询并应用", Modifier.weight(1f))
+                    Switch(checked = wifi in sources, enabled = !busy, onCheckedChange = { on ->
+                        try {
+                            auto.configure(wifi, on, name, key)
+                            error = ""
+                            if (!on) { key = ""; name = "" }
+                        } catch (e: UserError) {
+                            error = e.message.orEmpty()
+                        }
+                    })
+                }
+                Text("开启后本次进程保留该服务凭据，关闭开关或进程结束即清除。每次从停止状态启动点位或路线时查询一次。失败或无结果会取消启动。")
+                if (wifi in sources) Text("已启用。更换凭据请先关闭开关。")
                 TextButton(onClick = {
                     val url = if (wifi) "https://wigle.net/account" else "https://opencellid.org/"
                     runCatching { uri.openUri(url) }.onFailure { vm.toast("请在浏览器打开 $url") }
@@ -72,7 +88,7 @@ internal fun AreaDialog(point: LatLon, vm: AppViewModel, close: () -> Unit) {
                     error = ""
                     scope.launch {
                         try {
-                            result = withContext(Dispatchers.IO) { AreaLookup.query(point, wifi, name.trim(), key.trim()) }
+                            result = withContext(Dispatchers.IO) { AreaLookup.query(point, wifi, name.trim(), key.trim(), android.os.Build.VERSION.SDK_INT) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: UserError) {

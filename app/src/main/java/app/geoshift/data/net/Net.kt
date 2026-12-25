@@ -66,6 +66,7 @@ private inline fun httpTextSync(
             connectTimeout = connectMs
             readTimeout = readMs
             instanceFollowRedirects = false
+            if (authorization != null || url.startsWith("https://opencellid.org/")) useCaches = false
             if (authorization != null) {
                 require(url.startsWith("https://api.wigle.net/"))
                 setRequestProperty("Authorization", authorization)

@@ -42,6 +42,16 @@ class AreaLookupTest {
         assertEquals(5180, buildSimWifiScan(result.wifi).single().frequency)
     }
 
+    @Test fun unsupportedNrDoesNotDisplaceLtePrimaryOnAndroidNine() {
+        val result = AreaLookup.query(point, false, "", "key", 28) { _, _ ->
+            """{"cells":[
+            {"lat":20,"lon":40,"mcc":460,"mnc":0,"cellid":1,"radio":"NR","tac":1},
+            {"lat":20.001,"lon":40,"mcc":460,"mnc":0,"cellid":2,"radio":"LTE","tac":2}]}"""
+        }
+        assertTrue(result.cells.single().registered)
+        assertEquals("LTE", result.cells.single().type)
+    }
+
     @Test fun emptyResponseAndServiceErrorsStayDistinct() {
         assertTrue(AreaLookup.query(point, false, "", "key") { _, _ -> """{"cells":[]}""" }.cells.isEmpty())
         for (wifi in listOf(false, true)) {
