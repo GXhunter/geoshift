@@ -4,6 +4,12 @@
 
 **[下载 3.12.1 正式版](https://github.com/languang666/geoshift/releases/download/v3.12.1/Geoshift-3.12.1.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
 
+## 3.13.0-rc.1 预览版
+
+- 在 Xposed 模式的「设置 → 模拟范围 → 仅选中的应用」中，勾选应用后点「设位置」，可以分别绑定不同的收藏点。绑定保存坐标副本。独立位置不跟随路线，其他已选应用仍跟随主位置。共享 UID 且无法识别包名时可能无法区分。基站和 Wi-Fi 共用。
+- 「控制台 → 在线查询附近基站和 Wi-Fi」使用打开窗口时的主位置。输入 [OpenCelliD](https://opencellid.org/) API Key 或 [WiGLE](https://wigle.net/account) API Name 和 Token，查询后预览，确认后才替换并开启对应模拟。仅查询一页，最多 50 条，缺失信号强度使用默认值。
+- 所选服务会收到查询区域及凭据，可能消耗配额。凭据不写入设置和备份。OpenCelliD 数据采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可。
+
 ## 3.12.1 更新了什么？
 
 - 改进 Xposed 模式对部分定制系统的兼容性，支持更多定位服务名称和应用身份的读取方式。
