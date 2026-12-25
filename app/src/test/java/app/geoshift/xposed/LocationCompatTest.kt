@@ -75,6 +75,34 @@ class LocationCompatTest {
         fun getLastLocationMetadata(): String = ""
     }
 
+    private class FieldCallerIdentity(@JvmField val mUid: Int, @JvmField val mPackageName: String?)
+    private class MethodCallerIdentity(val uid: Int, val packageName: String)
+
+    @Test
+    fun callerUsesFieldsWithoutMixingProxyIdentity() {
+        val proxy = MethodCallerIdentity(10222, "proxy.app")
+        val owner = FieldCallerIdentity(10111, null)
+        val caller = LocationCompat.callerIdentity(arrayOf(null, "gps", owner, proxy))
+        assertEquals(10111, caller?.uid)
+        assertNull(caller?.packageName)
+        assertEquals("proxy.app", LocationCompat.callerIdentity(arrayOf(proxy))?.packageName)
+        assertEquals("maps.app", LocationCompat.callerIdentity(arrayOf(FieldCallerIdentity(10111, "maps.app")))?.packageName)
+        assertNull(LocationCompat.callerIdentity(arrayOf(FakeIdentity(10111, "unrelated"))))
+        assertTrue(Reflect.missing.isEmpty())
+    }
+
+    @Test
+    fun providerSupportsAlternateNamesWithoutOverridingStandardField() {
+        val standard = object { val mName = "gps"; val name = "other" }
+        val getter = object { val mName = ""; val name = "network" }
+        val alternate = object { val mProviderName = "fused" }
+        assertEquals("gps", LocationCompat.providerName(standard))
+        assertEquals("network", LocationCompat.providerName(getter))
+        assertEquals("fused", LocationCompat.providerName(alternate))
+        assertEquals("", LocationCompat.providerName(Any()))
+        assertTrue(Reflect.missing.isEmpty())
+    }
+
     @Test
     fun resolvesGetIdentityFromSuperclassWithoutPollutingMissing() {
         val reg = ChildRegWithMethod(FakeIdentity(10123, "com.example.maps"))

@@ -126,6 +126,23 @@ internal object LocationCompat {
         else -> null
     }
 
+    fun providerName(manager: Any): String =
+        (Reflect.getOrNull(manager, "mName") as? String)?.takeIf { it.isNotBlank() }
+            ?: (Reflect.callOrNull(manager, "getName") as? String)?.takeIf { it.isNotBlank() }
+            ?: (Reflect.getOrNull(manager, "mProviderName") as? String).orEmpty()
+
+    /** Keep UID and package together, even if a call also carries a proxy identity. */
+    fun callerIdentity(args: Array<out Any?>): IdentityInfo? {
+        for (arg in args) {
+            if (arg == null) continue
+            val name = arg.javaClass.name
+            if (name == "android.content.AttributionSource" || name.endsWith("CallerIdentity")) {
+                extractFromIdentity(arg, "argument")?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun extractFromIdentity(identity: Any, source: String): IdentityInfo? {
         val uid = readUid(identity)
         val pkg = readPackageName(identity)
