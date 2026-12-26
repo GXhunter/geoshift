@@ -506,8 +506,9 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         }
         val serving = r.cells.firstOrNull { it.registered } ?: r.cells.firstOrNull()
         if (r.cellEnabled && serving != null) item {
-            SignalPlot(serving to r.noiseSeed, "${Geoshift.carrier(serving.mcc, serving.mnc)} · ${serving.type}",
-                "${serving.mcc}-${serving.mnc}  ·  ${if (serving.registered) "主小区" else "邻区"}  ·  ${r.cells.count { !it.registered }} 个邻区",
+            val mnc = serving.identityMnc
+            SignalPlot(serving to r.noiseSeed, "${Geoshift.carrier(serving.mcc, mnc)} · ${serving.type}",
+                "${serving.mcc}-$mnc  ·  ${if (serving.registered) "主小区" else "邻区"}  ·  ${r.cells.count { !it.registered }} 个邻区",
                 s.settings.lowPerformanceMode) { RadioSignal.cellSample(serving, r.noiseSeed, it).dbm }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 val lte = serving.type == CellType.LTE || serving.type == CellType.NR
@@ -643,9 +644,16 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     }
 }
 
+private fun CellSpec.carrierLabel(): String? {
+    if (mcc.isBlank() || mnc.isBlank()) return null
+    val label = "${Geoshift.carrier(mcc, mnc)} ($mcc-$mnc)"
+    val broadcast = identityMnc
+    return if (broadcast == mnc) label else "广播 ${Geoshift.carrier(mcc, broadcast)} ($mcc-$broadcast) · 注册 $label"
+}
+
 private fun formatCellSummary(c: CellSpec): String = buildList {
     add(c.type.name)
-    if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) add("${Geoshift.carrier(c.mcc, c.mnc)} (${c.mcc}-${c.mnc})")
+    c.carrierLabel()?.let { add(it) }
     if (c.cid >= 0) {
         add("${cellCidLabel(c.type.name)} ${c.cid}")
     } else if (c.pci >= 0 && c.type != CellType.GSM) {
@@ -655,9 +663,11 @@ private fun formatCellSummary(c: CellSpec): String = buildList {
     }
 }.joinToString(" · ")
 
-private fun formatCellDetail(c: CellSpec, live: CellSignalSample? = null): String =
-    formatCellMetrics(c.type.name, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm,
+private fun formatCellDetail(c: CellSpec, live: CellSignalSample? = null): String {
+    val metrics = formatCellMetrics(c.type.name, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm, includeCarrier = false,
         registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality, live = live)
+    return c.carrierLabel()?.let { "$it · $metrics" } ?: metrics
+}
 
 /** Editor contents for a Wi-Fi preset. */
 internal data class WifiDraft(val name: String = "", val ssid: String = "", val bssid: String = "", val scan: ScannedWifi? = null)

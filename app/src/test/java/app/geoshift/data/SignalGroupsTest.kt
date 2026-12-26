@@ -42,6 +42,7 @@ class SignalGroupsTest {
             shared.copy(broadcastPlmn = "99901"))) {
             assertFalse(Validate.cellOk(bad))
             assertFalse(Validate.cellSimOk(bad))
+            assertEquals(bad.mnc, bad.identityMnc)
         }
     }
 

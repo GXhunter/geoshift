@@ -8,7 +8,7 @@ import app.geoshift.core.WifiSpec
 /** 只有主小区使用注册网编码和 TA；邻区保留基站广播身份。 */
 internal fun CellSpec.withRegistration(serving: Boolean): CellSpec =
     if (serving) copy(registered = true) else copy(registered = false, timingAdvance = null,
-        broadcastPlmn = "", mnc = validBroadcast.drop(3).ifEmpty { mnc })
+        broadcastPlmn = "", mnc = identityMnc)
 
 /** Selection order is explicit. Never promote the strongest neighbor over the chosen primary. */
 internal fun cellGroup(presets: List<CellPreset>, sdk: Int): List<CellSpec> {

@@ -217,9 +217,16 @@ data class CellSpec(
     /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
     val timingAdvance: Int? = null,
     val quality: CellQuality? = null,
-    // 共享小区回放时 mcc/mnc 使用注册网，另存原始广播值供核对。
+    // 共享小区的 mcc/mnc 表示注册网，CellIdentity 则沿用采集到的广播网。
     val broadcastPlmn: String = "",
-)
+) {
+    internal val validBroadcast: String
+        get() = broadcastPlmn.takeIf { it.isNotEmpty() && registered && (type == CellType.LTE || type == CellType.NR) &&
+            mcc == "460" && sharedPlmn(it, mcc + mnc) }.orEmpty()
+
+    internal val identityMnc: String
+        get() = validBroadcast.drop(3).ifEmpty { mnc }
+}
 
 internal fun CellType.validBandwidth(khz: Int?): Int? =
     khz?.takeIf { this == CellType.LTE && it in 1..20000 }
@@ -233,6 +240,13 @@ internal fun CellType.validTa(value: Int?): Int? = value?.takeIf {
 }
 
 internal val chinaMobileMncs = setOf("00", "02", "04", "07", "08")
+
+internal fun sharedPlmn(broadcast: String, registration: String): Boolean = when (registration) {
+    "46011" -> broadcast == "46001"
+    "46001" -> broadcast == "46011"
+    "46015" -> broadcast.startsWith("460") && broadcast.drop(3) in chinaMobileMncs
+    else -> broadcast == "46015" && registration.startsWith("460") && registration.drop(3) in chinaMobileMncs
+}
 
 /** The UI and Android network state must resolve the same PLMN to the same name. */
 internal fun carrierName(mcc: String, mnc: String): String? = if (mcc != "460") null else when (mnc) {

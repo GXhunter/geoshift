@@ -1033,8 +1033,7 @@ class Geoshift private constructor(context: Context) {
     }
 
     fun scanCells(): List<ScanRow<ScannedCell>> = scanner.cells().map { c ->
-        val mnc = c.replayMnc
-        val carrierText = if (c.mcc.isNotBlank() && mnc.isNotBlank()) " · ${carrier(c.mcc, mnc)} (${c.mcc}-$mnc)" else ""
+        val carrierText = if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) " · ${carrier(c.mcc, c.mnc)} (${c.mcc}-${c.mnc})" else ""
         val title = "${c.type}$carrierText${if (c.registered) " · 已注册" else " · 邻区"}"
         val subtitle = formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.measuredDbm, includeCarrier = false,
             registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)

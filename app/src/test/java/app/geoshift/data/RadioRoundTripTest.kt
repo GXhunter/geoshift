@@ -66,6 +66,22 @@ class RadioRoundTripTest {
         assertEquals("", old.copy(registeredPlmn = "46015").toSpec()!!.broadcastPlmn)
     }
 
+    @Test fun legacyCbnRecordKeepsMobileIdentityAndCbnRegistrationThroughReplay() {
+        val old = SimConfig.JSON.decodeFromString(ScannedCell.serializer(),
+            """{"type":"NR","mcc":"460","mnc":"00","registered":true,"cid":456,"dataOperator":true,"replayPlmn":"46015"}""")
+        assertEquals("广播 46000 · 注册 46015", old.subscriptionLabel)
+        val cells = buildSimCells(listOf(unicomLte.copy(replayPlmn = "46011"), old), 36)
+        val replay = SimConfig.decode(SimConfig(cells = cells).encode()).cells
+        val serving = replay.single { it.registered }
+        assertEquals("46000", serving.mcc + serving.identityMnc)
+        assertEquals("46015", serving.mcc + serving.mnc)
+        assertEquals("01", replay.single { !it.registered }.identityMnc)
+        val device = DeviceRadioState(NetworkGeneration.G5, "5G NR", true, "46015")
+        assertTrue(checkEnvironmentConsistency(replay, 0, device).isEmpty())
+        val changed = checkEnvironmentConsistency(replay, 0, device.copy(operator = "46000"))
+        assertEquals(ConsistencyKind.OPERATOR, changed.single().kind)
+    }
+
     @Test fun partialRefreshDropsOnlyUnattributedCopiesOfKnownCells() {
         val neighbor = unicomLte.copy(registered = false, cid = 333)
         val fresh = listOf(ct.tag(unicomLte), ct.tag(neighbor))

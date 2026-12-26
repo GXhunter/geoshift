@@ -1,9 +1,12 @@
 import android.net.wifi.ScanResult;
 import android.os.Parcel;
+import android.telephony.CellIdentity;
 import android.telephony.CellIdentityLte;
 import android.telephony.CellIdentityNr;
+import android.telephony.CellInfo;
 import android.telephony.CellInfoLte;
 import android.telephony.CellInfoNr;
+import android.telephony.NetworkRegistrationInfo;
 import android.telephony.ServiceState;
 import java.util.List;
 
@@ -198,6 +201,41 @@ public final class RadioParcel {
         android.telephony.CellIdentityWcdma w = (android.telephony.CellIdentityWcdma) identity;
         if (w.getLac() != 75 || w.getCid() != 321 || w.getPsc() != 82)
             throw new AssertionError("Lost WCDMA LAC/CID/PSC: " + w);
+
+        // 跨进程传递后，三个入口的小区身份仍应是广播网，注册信息则使用数据卡的注册网。
+        for (String rat : new String[]{"NR", "LTE"}) {
+            boolean isNr = rat.equals("NR");
+            String broadcast = isNr ? "46000" : "46001";
+            String network = isNr ? "46015" : "46011";
+            Object shared = decode.invoke(codec, "{\"cells\":[{\"type\":\"" + rat
+                + "\",\"mcc\":\"460\",\"mnc\":\"" + network.substring(3)
+                + "\",\"broadcastPlmn\":\"" + broadcast + "\",\"cid\":4321,\"area\":75}]}");
+            CellInfo info = (CellInfo) ((List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, shared)).get(0);
+            ServiceState service = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg)
+                .invoke(fake, state, shared);
+            Parcel wire = Parcel.obtain();
+            try {
+                info.writeToParcel(wire, 0);
+                service.writeToParcel(wire, 0);
+                wire.setDataPosition(0);
+                info = CellInfo.CREATOR.createFromParcel(wire);
+                service = ServiceState.CREATOR.createFromParcel(wire);
+            } finally {
+                wire.recycle();
+            }
+            CellIdentity cell = info.getCellIdentity();
+            String plmn = isNr ? ((CellIdentityNr) cell).getMccString() + ((CellIdentityNr) cell).getMncString()
+                               : ((CellIdentityLte) cell).getMobileNetworkOperator();
+            NetworkRegistrationInfo reg = (NetworkRegistrationInfo) getReg.invoke(service, 2, 1);
+            if (!broadcast.equals(plmn) || !(isNr ? "中国移动" : "中国联通").equals(cell.getOperatorAlphaLong())
+                    || !cell.equals(location.invoke(fake, shared, CellIdentity.class))
+                    || !cell.equals(reg.getCellIdentity()) || !network.equals(reg.getRegisteredPlmn())
+                    || !network.equals(service.getOperatorNumeric())
+                    || !(isNr ? "中国广电" : "中国电信").equals(service.getOperatorAlphaLong()))
+                throw new AssertionError("Shared PLMN mismatch: " + cell + " / " + reg + " / " + service.getOperatorNumeric());
+            System.out.println(rat + " broadcast " + plmn + ", registration " + reg.getRegisteredPlmn());
+        }
+
         List<?> pair = (List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, dual);
         if (!(pair.get(0) instanceof CellInfoLte) || !(pair.get(1) instanceof CellInfoNr)
                 || ((CellInfoLte) pair.get(0)).getCellConnectionStatus() != 1

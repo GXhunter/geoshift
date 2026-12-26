@@ -184,16 +184,17 @@ object Fakes {
         val info = Reflect.newInstance(cellClass)
         val identity = Reflect.call(info, "getCellIdentity")!!
         val signal = Reflect.call(info, "getCellSignalStrength")!!
-        if (v.type != CellType.CDMA && v.mcc.isNotEmpty() && v.mnc.isNotEmpty()) {
+        val identityMnc = v.identityMnc
+        if (v.type != CellType.CDMA && v.mcc.isNotEmpty() && identityMnc.isNotEmpty()) {
             if (Reflect.hasField(identity.javaClass, "mMccStr")) {
                 Reflect.set(identity, "mMccStr", v.mcc, "基站")
-                Reflect.set(identity, "mMncStr", v.mnc, "基站")
+                Reflect.set(identity, "mMncStr", identityMnc, "基站")
             } else {
                 Reflect.set(identity, "mMcc", v.mcc.toInt(), "基站")
-                Reflect.set(identity, "mMnc", v.mnc.toInt(), "基站")
+                Reflect.set(identity, "mMnc", identityMnc.toInt(), "基站")
             }
         }
-        carrierName(v.mcc, v.mnc)?.let { name ->
+        carrierName(v.mcc, identityMnc)?.let { name ->
             for (field in listOf("mAlphaLong", "mAlphaShort")) {
                 runCatching { Reflect.field(identity.javaClass, field)?.set(identity, name) }
             }
@@ -370,7 +371,8 @@ object Fakes {
             if (visible || attached) {
                 if (visible) Reflect.set(nri, "mCellIdentity", identity, "网络注册")
                 if (operator != null) runCatching {
-                    Reflect.field(nri.javaClass, "mRegisteredPlmn")?.set(nri, operator.mcc + operator.mnc)
+                    val plmn = Reflect.field(nri.javaClass, "mRplmn") ?: Reflect.field(nri.javaClass, "mRegisteredPlmn")
+                    plmn?.set(nri, operator.mcc + operator.mnc)
                 }
                 runCatching {
                     if (targetTech != null && Reflect.hasField(nri.javaClass, "mAccessNetworkTechnology")) {

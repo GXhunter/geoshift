@@ -6,6 +6,7 @@ import app.geoshift.core.CellType
 import app.geoshift.core.CellQuality
 import app.geoshift.core.carrierName
 import app.geoshift.core.chinaMobileMncs
+import app.geoshift.core.sharedPlmn
 import app.geoshift.core.validBandwidth
 import app.geoshift.core.radioAt
 import app.geoshift.core.mhz
@@ -317,7 +318,10 @@ data class ScannedCell(
                 val name = carrierName(registeredPlmn.take(3), registeredPlmn.drop(3))
                 add(if (name == null) "注册 $registeredPlmn" else "注册 $name ($registeredPlmn)")
             }
-            if (replayMnc != mnc) add("广播 $mcc$mnc · 模拟 $mcc$replayMnc")
+            if (replayMnc != mnc) {
+                add("广播 $mcc$mnc")
+                if (registeredPlmn.isEmpty()) add("注册 $mcc$replayMnc")
+            }
         }.joinToString(" · ")
 
     /**
@@ -360,17 +364,6 @@ data class ScannedCell(
         return spec.takeIf { Validate.cellSimOk(it) }
     }
 }
-
-private fun sharedPlmn(broadcast: String, registration: String): Boolean = when (registration) {
-    "46011" -> broadcast == "46001"
-    "46001" -> broadcast == "46011"
-    "46015" -> broadcast.startsWith("460") && broadcast.drop(3) in chinaMobileMncs
-    else -> broadcast == "46015" && registration.startsWith("460") && registration.drop(3) in chinaMobileMncs
-}
-
-internal val CellSpec.validBroadcast: String
-    get() = broadcastPlmn.takeIf { registered && (type == CellType.LTE || type == CellType.NR) &&
-        mcc == "460" && sharedPlmn(it, mcc + mnc) }.orEmpty()
 
 /** Only enrich one matching serving cell. The old API has no PLMN, RAT or SIM identity. */
 internal fun List<ScannedCell>.withLegacyLocation(lac: Int, cid: Int, psc: Int): List<ScannedCell> {
