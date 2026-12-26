@@ -162,6 +162,9 @@ fun MockScreen(
     onPickRoute: () -> Unit,
 ) {
     val r = s.runtime
+    val autoSources by vm.engine.autoArea.enabled.collectAsStateWithLifecycle()
+    var areaPoint by remember { mutableStateOf<LatLon?>(null) }
+    areaPoint?.let { point -> AreaDialog(point, vm) { areaPoint = null } }
     var gnssDialog by remember { mutableStateOf(false) }
     var bearingDialog by rememberSaveable { mutableStateOf(false) }
     var captureTime by remember { mutableStateOf<String?>(null) }
@@ -238,6 +241,11 @@ fun MockScreen(
                 }
                 ToggleTile(Icons.Rounded.SportsEsports, "摇杆", if (r.joystick) "悬浮窗开启" else "推杆移动", r.joystick, Modifier.weight(1f).fillMaxHeight()) {
                     vm.run(if (r.joystick) "摇杆悬浮窗已关闭" else "摇杆服务已启动") { joystick(!r.joystick) }
+                }
+            }
+            if (s.settings.xposed && s.settings.privacyAccepted) {
+                TextButton(onClick = { areaPoint = r.position }, enabled = r.positionSet || autoSources.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (autoSources.isEmpty()) "在线查询附近基站和 Wi-Fi" else "自动查询已开 · " + autoSources.joinToString("、") { if (it) "Wi-Fi" else "基站" })
                 }
             }
             val wifiCount = r.wifiScan.size.coerceAtLeast(if (r.wifi != null) 1 else 0)

@@ -1,6 +1,10 @@
 package app.geoshift.ui.settings
 
 import android.content.Intent
+import app.geoshift.core.LatLon
+import app.geoshift.data.SavedPlace
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.heightIn
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
@@ -101,10 +105,33 @@ private fun ApplicationInfo.toEntry(pm: PackageManager): AppEntry {
  * other app on its real location, Wi-Fi, cells and satellites.
  */
 @Composable
-fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, onSave: (String, List<String>) -> Unit) {
+fun AppScopeDialog(scope: String, chosen: List<String>, initial: Map<String, LatLon>,
+                   places: List<SavedPlace>, onDismiss: () -> Unit,
+                   onSave: (String, List<String>, Map<String, LatLon>) -> Unit) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(scope) }
     val picked = remember { mutableStateOf(chosen.toSet()) }
+    var points by remember { mutableStateOf(initial) }
+    var editing by remember { mutableStateOf<AppEntry?>(null) }
+    editing?.let { app ->
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text(app.label) },
+            text = {
+                Column {
+                    Text("独立位置固定在选定的收藏点，不跟随路线。基站和 Wi-Fi 仍共用。")
+                    if (places.isEmpty()) Text("请先在地图收藏地点。")
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(places, key = { it.id }) { place ->
+                            TextButton(onClick = {
+                                points = points + (app.pkg to place.position)
+                                editing = null
+                            }, modifier = Modifier.fillMaxWidth()) { Text(place.name) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { points = points - app.pkg; editing = null }) { Text("跟随主位置") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } })
+    }
     var query by remember { mutableStateOf("") }
     var onlySelected by remember { mutableStateOf(false) }
     var showSystem by remember { mutableStateOf(false) }
@@ -154,7 +181,7 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
                     TextButton(onClick = onDismiss) { Text("取消") }
                     Text("模拟范围", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { onSave(mode, picked.value.toList()) },
+                    Button(onClick = { onSave(mode, picked.value.toList(), points.filterKeys { it in picked.value }) },
                         enabled = mode == "all" || picked.value.isNotEmpty()) { Text("保存") }
                 }
                 if (!typing) {
@@ -261,6 +288,10 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
                                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
+                                    }
+                                    if (on) TextButton(onClick = { editing = app }) {
+                                        val point = points[app.pkg]
+                                        Text(if (point == null) "设位置" else places.firstOrNull { it.position == point }?.name?.take(8) ?: "独立位置")
                                     }
                                 }
                             }

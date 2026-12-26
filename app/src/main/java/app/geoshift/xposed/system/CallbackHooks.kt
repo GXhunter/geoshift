@@ -53,7 +53,7 @@ class CallbackHooks(private val hooks: Hooker, private val loader: ClassLoader, 
             val n = unknownOwners.incrementAndGet()
             if (n == 1L || (n and (n - 1)) == 0L) report("回调归属未知 $n 次：${proxy?.javaClass?.name}；无法确认是否为选中应用")
         }
-        return if (AppScope.covers(c, uid, pkg)) c else null
+        return AppScope.scoped(c, uid, pkg)
     }
 
     private fun locationConfig() = Sim.config.takeIf { it.locationOn }
@@ -289,10 +289,8 @@ private class MiuiHooks(private val hooks: Hooker, private val loader: ClassLoad
     /** In "selected" mode, the config only when a uid / package argument names a chosen app. */
     private fun target(c: SimConfig?, args: Array<Any?>): SimConfig? {
         if (c == null || !c.selectedOnly) return c
-        for (a in args) {
-            if (a is Int && a >= 10000 && AppScope.covers(c, a)) return c
-            if (a is String && AppScope.listed(c, a)) return c
-        }
+        for (a in args) if (a is String && AppScope.listed(c, a)) return c.forPackage(a)
+        for (a in args) if (a is Int && a >= 10000) AppScope.scoped(c, a, null)?.let { return it }
         return null
     }
 

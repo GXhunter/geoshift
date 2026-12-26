@@ -512,10 +512,10 @@ fun SettingsScreen(
     }
 
     if (appScope) {
-        AppScopeDialog(if (st.onlySelected) "selected" else "all", st.packages, onDismiss = { appScope = false }) { mode, packages ->
+        AppScopeDialog(if (st.onlySelected) "selected" else "all", st.packages, st.appPoints, s.places, onDismiss = { appScope = false }) { mode, packages, points ->
             appScope = false
             set(if (mode == "selected") "仅对选中的 ${packages.size} 个应用模拟" else "已对所有应用模拟") {
-                it.copy(onlySelected = mode == "selected", packages = packages.toList())
+                it.copy(onlySelected = mode == "selected", packages = packages.toList(), appPoints = points)
             }
         }
     }

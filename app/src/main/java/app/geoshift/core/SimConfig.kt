@@ -52,6 +52,7 @@ data class SimConfig(
     /** Only the apps in [packages] see the simulation; otherwise every app does. */
     val selectedOnly: Boolean = false,
     val packages: List<String> = emptyList(),
+    val appPoints: Map<String, LatLon> = emptyMap(),
     /** Manual location bearing in degrees clockwise from north, including while stationary. */
     val fixedBearing: Int? = null,
     /** Auto-estimate altitude from position + per-session random offset; false uses manual [altitude]. */
@@ -67,6 +68,13 @@ data class SimConfig(
     val gnssOn get() = gnss || gnssProfile != null || environmentHidden
     val cellsOn get() = cells.isNotEmpty() || environmentHidden
     val wifiOn get() = wifi != null || wifiScan.isNotEmpty() || environmentHidden
+
+    fun forPackage(pkg: String?): SimConfig {
+        if (!selectedOnly || pkg == null || appPoints.isEmpty() || pkg !in packages) return this
+        val point = appPoints[pkg]?.takeIf { it.valid } ?: return this
+        return copy(position = point, route = null, speed = 0.0, footMotion = false,
+            resolvedElevation = null, resolvedElevationPoint = null, routeElevations = emptyList())
+    }
 
     fun encode(): String = JSON.encodeToString(serializer(), this)
 

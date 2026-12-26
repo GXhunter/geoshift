@@ -161,7 +161,8 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
             }
             return
         }
-        if (c.selectedOnly && !isCallCovered(c, call)) {
+        val target = if (c.selectedOnly) callTarget(c, call) else c
+        if (target == null) {
             // Not chosen: the real last fix, never a simulated one left in the provider cache.
             if (result != null && nearSimulated(c, result)) {
                 val real = realFix(provider)
@@ -170,7 +171,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
             return
         }
         try {
-            val fake = Fakes.location(c, provider)
+            val fake = Fakes.location(target, provider)
             call.result = if (returnsResult) Fakes.wrap(fake) else fake
         } catch (e: Throwable) {
             call.result = null
@@ -193,20 +194,20 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
             }
             return
         }
-        if (c.selectedOnly) {
+        val target = if (c.selectedOnly) {
             val info = resolveAndSyncRegistration(call.thisObject)
-            if (!AppScope.covers(c, info?.uid ?: -1, info?.packageName)) {
+            AppScope.scoped(c, info?.uid ?: -1, info?.packageName) ?: run {
                 // Not chosen: drop the pump's simulated fixes and any replayed from the cache; real ones go through.
                 if (injecting.get() == true) { call.drop(); return }
                 val last = Fakes.lastOf(packet)
                 if (last != null && nearSimulated(c, last)) call.drop()
                 return
             }
-        }
+        } else c
         try {
             val provider = Fakes.lastOf(packet)?.provider ?: return
             if (provider !in providers && provider != "passive") return
-            call.args[0] = Fakes.replacePacket(c, packet)
+            call.args[0] = Fakes.replacePacket(target, packet)
             delivered.incrementAndGet()
             progress(call.thisObject)
         } catch (e: Throwable) {
@@ -246,23 +247,10 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
     }
 
     /** Checks whether a direct/cached location call belongs to a selected app by UID or package name. */
-    private fun isCallCovered(c: SimConfig, call: app.geoshift.xposed.Call): Boolean {
-        var uid: Int? = null
-        var pkg: String? = null
-        for (i in 0 until call.argCount) {
-            val a = call.arg(i) ?: continue
-            val cls = a.javaClass.name
-            if (cls.endsWith("CallerIdentity") || cls == "android.content.AttributionSource") {
-                if (uid == null) uid = Reflect.callOrNull(a, "getUid") as? Int
-                if (pkg == null) {
-                    pkg = ((Reflect.callOrNull(a, "getPackageName") as? String)
-                        ?: (Reflect.getOrNull(a, "mPackageName") as? String))?.takeIf { it.isNotEmpty() }
-                }
-                if (uid != null && pkg != null) break
-            }
-        }
-        val resolvedUid = uid ?: (Binder.getCallingUid().takeIf { it >= 10000 } ?: -1)
-        return AppScope.covers(c, resolvedUid, pkg)
+    private fun callTarget(c: SimConfig, call: app.geoshift.xposed.Call): SimConfig? {
+        val caller = LocationCompat.callerIdentity(call.args)
+        val uid = caller?.uid ?: (Binder.getCallingUid().takeIf { it >= 10000 } ?: -1)
+        return AppScope.scoped(c, uid, caller?.packageName)
     }
 
     // ---- New listeners get a fix at once ------------------------------------------------------
@@ -447,7 +435,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
 
     private fun metaOf(manager: Any): ManagerMeta {
         managerMeta[manager]?.let { return it }
-        val name = (Reflect.getOrNull(manager, "mName") as? String).orEmpty()
+        val name = LocationCompat.providerName(manager)
         return ManagerMeta(name).also { if (name.isNotEmpty()) managerMeta[manager] = it }
     }
 
