@@ -228,6 +228,19 @@ data class CellSpec(
         get() = validBroadcast.drop(3).ifEmpty { mnc }
 }
 
+/** 仅已注册的小区能作为主小区。NSA 下优先选择唯一、可定位的 LTE 锚点。 */
+internal fun List<CellSpec>.primaryCell(): CellSpec? {
+    val serving = firstOrNull { it.registered && it.cid >= 0 } ?: firstOrNull { it.registered } ?: return null
+    if (serving.type != CellType.NR || serving.mcc.isBlank() || serving.mnc.isBlank()) return serving
+    return singleOrNull { it.registered && it.type == CellType.LTE && it.cid >= 0 && it.area >= 0 &&
+        it.mcc == serving.mcc && it.mnc == serving.mnc } ?: serving
+}
+
+internal fun List<CellSpec>.secondaryNr(primary: CellSpec?): CellSpec? {
+    if (primary?.type != CellType.LTE || primary.mcc.isBlank() || primary.mnc.isBlank()) return null
+    return singleOrNull { it.registered && it.type == CellType.NR && it.mcc == primary.mcc && it.mnc == primary.mnc }
+}
+
 internal fun CellType.validBandwidth(khz: Int?): Int? =
     khz?.takeIf { this == CellType.LTE && it in 1..20000 }
 

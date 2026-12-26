@@ -38,6 +38,15 @@ class CellDraftTest {
         assertEquals("", suggested.mcc)
     }
 
+    @Test fun onlyActiveCellsCanSupplyAnNsaAnchor() {
+        val lte = full.build()
+        val nr = lte.copy(type = CellType.NR, channel = 627264)
+        val presets = listOf(lte.copy(channel = 38400))
+        assertEquals(nr.channel, CellDraft.manual(listOf(nr), presets).neighborTemplate!!.channel)
+        assertEquals(lte.channel, CellDraft.manual(listOf(nr, lte), presets).neighborTemplate!!.channel)
+        assertEquals(38400, CellDraft.manual(listOf(nr.copy(registered = false)), presets).neighborTemplate!!.channel)
+    }
+
     @Test fun partialNeighborCannotDuplicateServingRadio() {
         val duplicate = neighbor.copy(channel = full.channel, pci = full.pci).build()
         assertThrows(UserError::class.java) { cellGroup(listOf(preset(full.build()), preset(duplicate)), 35) }

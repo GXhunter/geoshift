@@ -4,6 +4,7 @@ import app.geoshift.core.GnssProfile
 import app.geoshift.core.LatLon
 import app.geoshift.core.SimConfig
 import app.geoshift.core.WifiRadio
+import app.geoshift.core.primaryCell
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -51,10 +52,42 @@ class RadioRoundTripTest {
     }
 
     @Test fun sharedNsaPairRemainsRegisteredOnOneSubscription() {
-        val scanned = listOf(telecom, unicom).forDataSim("46011", "46011", false, true)
+        val scanned = listOf(telecom, unicom).map(ct::tag)
         val cells = buildSimCells(scanned, 33)
         assertEquals(2, cells.size)
         assertTrue(cells.all { it.registered && it.mnc == "11" })
+    }
+
+    @Test fun missingOrConflictingSubscriptionCannotCreateNsa() {
+        val nr = mobileNr.copy(dataOperator = true, replayPlmn = "46015")
+        val lte = telecom.copy(mnc = "15")
+        for ((first, second) in listOf(
+            nr to lte,
+            nr to lte.copy(dataOperator = true),
+            nr.copy(subscriptionId = 7) to lte,
+            nr.copy(subscriptionId = -1) to lte.copy(subscriptionId = -1),
+            nr.copy(subscriptionId = 7, simSlotIndex = 0) to lte.copy(subscriptionId = 7, simSlotIndex = 1),
+            nr.copy(subscriptionId = 7) to lte.copy(subscriptionId = 7, ambiguousSubscription = true),
+        )) {
+            val json = SimConfig.JSON.encodeToString(EnvironmentRecord.serializer(), record.copy(cells = listOf(second, first)))
+            val cells = buildSimCells(SimConfig.JSON.decodeFromString(EnvironmentRecord.serializer(), json).cells, 36)
+            assertEquals(nr.cid, cells.single { it.registered }.cid)
+            assertEquals(lte.cid, cells.single { !it.registered }.cid)
+        }
+    }
+
+    @Test fun sharedNsaUsesSameLteAnchorForStatusAndPlaybackEvenWhenNrIsStronger() {
+        val scan = listOf(mobileNr, telecom.copy(mnc = "15")).map(cbn.copy(defaultData = true)::tag)
+        val cells = buildSimCells(scan, 36)
+        val device = DeviceRadioState(NetworkGeneration.G5, "5G NSA", true, "46015")
+        for (order in listOf(cells, cells.reversed())) {
+            assertEquals(telecom.cid, order.primaryCell()?.cid)
+            assertEquals("00", order.single { it.type.name == "NR" }.identityMnc)
+            assertEquals(NetworkGeneration.G5, environmentNetworkGen(order))
+            assertEquals(true to "网络一致 · 5G · 46015", radioStatus(order, 0, device))
+            val mismatch = checkEnvironmentConsistency(order, 0, device.copy(operator = "46011")).single()
+            assertFalse(mismatch.detail.contains("46000"))
+        }
     }
 
     @Test fun oldReplayPlmnKeepsBroadcastButWhitespaceIsNotASharedNetwork() {
@@ -270,7 +303,7 @@ class RadioRoundTripTest {
 
     @Test fun sameOperatorNsaRetainsBothServingCellsAndLongNci() {
         val nr = telecom.copy(type = "NR", cid = 5000000000L, channel = 627264)
-        val cells = buildSimCells(record.cells + nr, 33)
+        val cells = buildSimCells(listOf(unicom, ct.tag(telecom), ct.tag(nr)), 33)
         assertEquals(2, cells.count { it.registered })
         assertEquals(5000000000L, cells.single { it.type.name == "NR" && it.registered }.cid)
         assertEquals(NetworkGeneration.G5, environmentNetworkGen(cells))

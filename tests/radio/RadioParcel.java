@@ -186,6 +186,23 @@ public final class RadioParcel {
         ServiceState aligned = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg)
             .invoke(fake, redacted, wcdma);
         java.lang.reflect.Method getReg = ServiceState.class.getMethod("getNetworkRegistrationInfo", int.class, int.class);
+        Object neighbors = decode.invoke(codec, "{\"cells\":[{\"type\":\"NR\",\"mcc\":\"460\",\"mnc\":\"15\","
+            + "\"cid\":456,\"area\":75,\"registered\":false}]}");
+        List<?> nearby = (List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, neighbors);
+        if (nearby.size() != 1 || ((CellInfo) nearby.get(0)).isRegistered()
+                || location.invoke(fake, neighbors, CellIdentity.class) != null)
+            throw new AssertionError("Neighbor promoted to serving cell");
+        for (ServiceState original : new ServiceState[]{state, redacted}) {
+            NetworkRegistrationInfo before = (NetworkRegistrationInfo) getReg.invoke(original, 2, 1);
+            ServiceState sanitized = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg)
+                .invoke(fake, original, neighbors);
+            NetworkRegistrationInfo after = (NetworkRegistrationInfo) getReg.invoke(sanitized, 2, 1);
+            if (after.getCellIdentity() != null || before.getAccessNetworkTechnology() != after.getAccessNetworkTechnology()
+                    || !java.util.Objects.equals(before.getRegisteredPlmn(), after.getRegisteredPlmn())
+                    || !java.util.Objects.equals(original.getOperatorNumeric(), sanitized.getOperatorNumeric()))
+                throw new AssertionError("Neighbor changed registration or exposed cell identity: " + after);
+        }
+        System.out.println("Neighbor-only scan preserved network state and removed serving identity");
         Object result = getReg.invoke(aligned, 2, 1);
         if (!Integer.valueOf(3).equals(result.getClass().getMethod("getAccessNetworkTechnology").invoke(result))
                 || result.getClass().getMethod("getCellIdentity").invoke(result) != null)
@@ -242,6 +259,19 @@ public final class RadioParcel {
                 || ((CellInfoNr) pair.get(1)).getCellConnectionStatus() != 2
                 || !((CellInfoLte) pair.get(0)).getCellIdentity().equals(location.invoke(fake, dual, android.telephony.CellIdentity.class)))
             throw new AssertionError("Inconsistent NSA primary/secondary: " + pair);
+        Object sharedNsa = decode.invoke(codec, "{\"cells\":["
+            + "{\"type\":\"NR\",\"mcc\":\"460\",\"mnc\":\"15\",\"broadcastPlmn\":\"46000\",\"cid\":456,\"area\":83},"
+            + "{\"type\":\"LTE\",\"mcc\":\"460\",\"mnc\":\"15\",\"cid\":321,\"area\":75}]}");
+        List<?> sharedCells = (List<?>) fakes.getMethod("cellsOrEmpty", cfg).invoke(fake, sharedNsa);
+        CellIdentityLte sharedAnchor = ((CellInfoLte) sharedCells.get(0)).getCellIdentity();
+        CellIdentityNr sharedNr = (CellIdentityNr) ((CellInfoNr) sharedCells.get(1)).getCellIdentity();
+        ServiceState nsaState = (ServiceState) fakes.getMethod("serviceState", Object.class, cfg).invoke(fake, state, sharedNsa);
+        NetworkRegistrationInfo nsaReg = (NetworkRegistrationInfo) getReg.invoke(nsaState, 2, 1);
+        if (!"46015".equals(sharedAnchor.getMobileNetworkOperator()) || !"00".equals(sharedNr.getMncString())
+                || !"46015".equals(nsaReg.getRegisteredPlmn()) || !sharedAnchor.equals(nsaReg.getCellIdentity())
+                || !sharedAnchor.equals(location.invoke(fake, sharedNsa, CellIdentity.class)))
+            throw new AssertionError("Wrong shared NSA anchor: " + nsaReg);
+        System.out.println("Shared NSA primary LTE 46015, secondary NR 46000, registration 46015");
         System.out.println("PASS: Wi-Fi parcel, LTE serving band/width, NR neighbor, operator, duplex, legacy location, WWAN and NSA roles");
     }
 }

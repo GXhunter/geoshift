@@ -74,6 +74,7 @@ import app.geoshift.data.CellDraft
 import app.geoshift.core.radioAt
 import app.geoshift.core.mhz
 import app.geoshift.core.playbackBandwidth
+import app.geoshift.core.primaryCell
 import app.geoshift.data.ConsistencyWarning
 import app.geoshift.data.Geoshift
 import app.geoshift.data.RecordKind
@@ -472,6 +473,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var showCellList by remember { mutableStateOf(false) }
     var pendingCellAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
     val sampleTime by rememberSignalTime(r.cellEnabled && r.cells.isNotEmpty(), s.settings.lowPerformanceMode)
+    val serving = r.cells.primaryCell()
     val status = s.reports["phone"] ?: s.reports["callbacks"]
 
     fun runWithCellCheck(cells: List<CellSpec>, action: () -> Unit) {
@@ -484,15 +486,16 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         vm.toast("扫描基站信息中...")
         vm.run<List<ScanRow<ScannedCell>>>(onDone = { if (it.isEmpty()) vm.toast("没有找到基站") else scan = it }) { scanCells() }
     }, addLabel = "添加基站", onAdd = {
-        creating = CellDraft.manual(r.cells + s.cellPresets.map { it.cell })
+        creating = CellDraft.manual(r.cells, s.cellPresets.map { it.cell })
     }) {
         item {
-            val cell = r.cells.firstOrNull { it.registered } ?: r.cells.firstOrNull()
             SwitchCard(
                 "基站模拟", "主小区与邻区可组合使用，不改变真实网络注册。",
                 checked = r.cellEnabled,
-                current = cell?.let {
-                    formatCellSummary(it) + if (r.cells.size > 1) " 等 ${r.cells.size} 个小区" else ""
+                current = when {
+                    serving != null -> formatCellSummary(serving) + if (r.cells.size > 1) " 等 ${r.cells.size} 个小区" else ""
+                    r.cells.isNotEmpty() -> "仅 ${r.cells.size} 个邻区，无主小区"
+                    else -> null
                 },
                 status = status?.let { "${if (it.ok) "系统已替换" else "出现错误"} · ${it.detail}" },
                 statusOk = status?.ok ?: true,
@@ -504,11 +507,10 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        val serving = r.cells.firstOrNull { it.registered } ?: r.cells.firstOrNull()
         if (r.cellEnabled && serving != null) item {
             val mnc = serving.identityMnc
             SignalPlot(serving to r.noiseSeed, "${Geoshift.carrier(serving.mcc, mnc)} · ${serving.type}",
-                "${serving.mcc}-$mnc  ·  ${if (serving.registered) "主小区" else "邻区"}  ·  ${r.cells.count { !it.registered }} 个邻区",
+                "${serving.mcc}-$mnc  ·  主小区  ·  ${r.cells.count { !it.registered }} 个邻区",
                 s.settings.lowPerformanceMode) { RadioSignal.cellSample(serving, r.noiseSeed, it).dbm }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 val lte = serving.type == CellType.LTE || serving.type == CellType.NR
@@ -527,7 +529,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
             if (metrics.isNotEmpty()) Text(metrics.joinToString("  ·  "), Modifier.padding(horizontal = 20.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (r.cells.size > 1) {
+        if (r.cells.size > 1 || (r.cells.isNotEmpty() && serving == null)) {
             item {
                 Spacer(Modifier.size(6.dp))
                 SettingGroup {
@@ -540,11 +542,11 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     )
                     AnimatedVisibility(showCellList) {
                         Column {
-                            r.cells.forEach { c ->
+                            r.cells.sortedBy { it !== serving }.forEach { c ->
                                 RowDivider()
                                 Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
                                     Text(
-                                        "${c.type} · ${if (c.registered) "已注册" else "邻区"}",
+                                        "${c.type} · ${if (c === serving) "主小区" else if (c.registered) "辅小区" else "邻区"}",
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(

@@ -3,6 +3,7 @@ package app.geoshift.data
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.bandwidthOptions
+import app.geoshift.core.primaryCell
 import app.geoshift.core.validTa
 import app.geoshift.core.radioAt
 
@@ -72,10 +73,11 @@ internal data class CellDraft(
 
     companion object {
         /** Prefer the running serving frequency, then a saved primary. All suggestions are editable. */
-        fun manual(existing: List<CellSpec>): CellDraft {
-            val main = existing.firstOrNull { it.registered && it.channel >= 0 &&
+        fun manual(current: List<CellSpec>, presets: List<CellSpec> = emptyList()): CellDraft {
+            // 收藏模板不参与当前网络的 NSA 锚点判断，只在没有可用主小区时提供参考。
+            val main = (listOfNotNull(current.primaryCell()) + presets).firstOrNull { it.registered && it.channel >= 0 &&
                 it.type in listOf(CellType.LTE, CellType.NR, CellType.GSM) } ?: CellDraft().source
-            val used = existing.filter { it.type == main.type }
+            val used = (current + presets).filter { it.type == main.type }
             val gsm = main.type == CellType.GSM
             val channel = if (!gsm) main.channel else
                 ((main.channel + 1)..1023).firstOrNull { ch -> CellType.GSM.radioAt(ch) != null && used.none { it.channel == ch } } ?: -1

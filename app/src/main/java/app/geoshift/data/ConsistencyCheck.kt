@@ -2,6 +2,8 @@ package app.geoshift.data
 
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
+import app.geoshift.core.primaryCell
+import app.geoshift.core.secondaryNr
 
 /** High-level cellular generation used for pre-simulation consistency checks. */
 enum class NetworkGeneration(val label: String) {
@@ -87,10 +89,8 @@ internal fun currentNetworkGen(
 
 /** Determines the cellular generation represented by a list of simulated cells. */
 fun environmentNetworkGen(cells: List<CellSpec>): NetworkGeneration {
-    if (cells.isEmpty()) return NetworkGeneration.UNKNOWN
-    val primary = cells.filter { it.registered }.ifEmpty { cells.take(1) }
-    if (primary.any { it.type == CellType.NR }) return NetworkGeneration.G5
-    return cellTypeGeneration(primary.first().type)
+    val primary = cells.primaryCell() ?: return NetworkGeneration.UNKNOWN
+    return if (cells.secondaryNr(primary) != null) NetworkGeneration.G5 else cellTypeGeneration(primary.type)
 }
 
 /** Checks for mismatches between simulated radio data (4G/5G cell type, Wi-Fi APs) and real phone radio state. */
@@ -111,7 +111,7 @@ fun checkEnvironmentConsistency(
             ),
         )
     }
-    val serving = cells.firstOrNull { it.registered }
+    val serving = cells.primaryCell()
     // 共享小区在生成 CellSpec 时已按采集证据确定注册网，不能再用广播值放宽校验。
     val registration = serving?.registrationPlmn
     if (registration != null && device.operator.isNotBlank() && registration != device.operator) {
@@ -141,7 +141,7 @@ private val CellSpec.registrationPlmn: String?
 internal fun radioStatus(cells: List<CellSpec>, wifiCount: Int, device: DeviceRadioState): Pair<Boolean?, String> {
     val warnings = checkEnvironmentConsistency(cells, wifiCount, device)
     if (warnings.isNotEmpty()) return false to warnings.joinToString(" · ") { it.title }
-    val serving = cells.firstOrNull { it.registered }
+    val serving = cells.primaryCell()
     if (cells.isEmpty() && wifiCount == 0) return null to "无网络数据可比对"
     if (cells.isNotEmpty() && (serving?.registrationPlmn == null || device.networkGen == NetworkGeneration.UNKNOWN ||
             device.operator.isBlank())) {

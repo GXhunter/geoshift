@@ -297,7 +297,7 @@ data class ScannedCell(
     val subscriptionId: Int? = null,
     val simSlotIndex: Int? = null,
     val registeredPlmn: String = "",
-    // 旧记录没有订阅字段；新扫描明确无法归卡时，不允许用两条未知记录拼 NSA。
+    // 缓存无法确认归属时，即使两条记录的运营商相同也不能拼成 NSA。
     val ambiguousSubscription: Boolean = false,
 ) {
     val measuredDbm: Int?
@@ -450,14 +450,17 @@ internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSp
         .take(Validate.MAX_CELLS)
     val (source, primary) = ordered.firstOrNull { it.second.registered } ?: return ordered.map { it.second }
     var nsaCompanionUsed = false
-    val allowNsaPair = primary.type == CellType.LTE || primary.type == CellType.NR
+    // 旧记录的订阅 ID 可能同时为空，不能据此推断为同一张卡。
+    val allowNsaPair = (primary.type == CellType.LTE || primary.type == CellType.NR) &&
+        !source.ambiguousSubscription && source.subscriptionId != null && source.subscriptionId >= 0
     val expectedCompanion = if (primary.type == CellType.LTE) CellType.NR else CellType.LTE
     return ordered.map { (cell, spec) ->
         when {
             spec === primary -> spec
             !spec.registered -> spec
             allowNsaPair && !nsaCompanionUsed && spec.type == expectedCompanion &&
-                !cell.ambiguousSubscription && !source.ambiguousSubscription && cell.subscriptionId == source.subscriptionId &&
+                !cell.ambiguousSubscription && cell.subscriptionId == source.subscriptionId &&
+                (source.simSlotIndex == null || cell.simSlotIndex == null || cell.simSlotIndex == source.simSlotIndex) &&
                 primary.mcc.isNotEmpty() && primary.mnc.isNotEmpty() &&
                 spec.mcc == primary.mcc && spec.mnc == primary.mnc -> {
                 nsaCompanionUsed = true
