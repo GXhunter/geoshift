@@ -444,6 +444,11 @@ fun RouteMapPreview(
             val bounds = LatLngBounds.Builder().apply {
                 display.forEach { include(LatLng(it.lat, it.lon)) }
             }.build()
+            // Reserve the bottom row for attribution and the full-map button.
+            val inset = (18 * density).roundToInt()
+            val fitRoute = CameraUpdateFactory.newLatLngBounds(
+                bounds, inset, inset, inset, (60 * density).roundToInt(),
+            )
             val spec = styleSpecFor(true, dark, source)
             val apply: (MapLibreMap) -> Unit = { m ->
                 val builder = if (spec.url != null) Style.Builder().fromUri(spec.url) else Style.Builder().fromJson(spec.json!!)
@@ -509,12 +514,12 @@ fun RouteMapPreview(
                 holder.post {
                     if (!destroyedRef[0]) {
                         if (holder.width > 0 && holder.height > 0) {
-                            m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (24 * density).roundToInt()))
+                            m.moveCamera(fitRoute)
                         } else {
                             // The MapView may still be measuring on the first style callback.
                             holder.post {
                                 if (!destroyedRef[0] && holder.width > 0 && holder.height > 0) {
-                                    m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (24 * density).roundToInt()))
+                                    m.moveCamera(fitRoute)
                                 }
                             }
                         }
