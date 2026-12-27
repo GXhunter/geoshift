@@ -7,10 +7,9 @@ Geoshift 的界面规范。改 UI 之前先读这一份；代码中的单一来�
 （同为以地图为主的出行类应用）：地图工具组优先使用胶囊，表面默认平面，阴影只给浮在地图上的东西。
 控制台、系统诊断与无线参数排版参考 [Supabase DESIGN.md](https://github.com/VoltAgent/awesome-design-md/tree/main/design-md/supabase)
 （等宽数字、克制的翡翠/薄荷绿实时状态胶囊、紧凑参数行）。
-官网下载页（`site/index.html`）参考 [Mercury DESIGN.md](https://github.com/VoltAgent/awesome-design-md/tree/main/design-md/mercury)
-（深靛紫夜色画布、色调抬升卡片、胶囊按钮与轻盈字重）。
+官网下载页（`site/index.html`）使用浅色背景、居中大标题和蓝色胶囊按钮。首页以城市地图展示路线播放，移动端的功能卡片可横向浏览。主题预览使用应用的真实截图。
 主题配色与启动图标独立。应用图标采用长春花蓝底、白色定位针和一条薄荷绿短线。
-修改 Android 图标后，可用 `python3 tools/render-site-art.py` 从同一矢量资源生成官网下载图标和分享卡片（需要 Pillow 与 `gdk-pixbuf-thumbnailer`）。
+修改 Android 图标后，可用 `python3 tools/render-site-art.py` 从矢量资源生成官网图标，并从 `site/city.webp` 生成分享卡片（需要 Pillow 与 `gdk-pixbuf-thumbnailer`）。
 
 ## 1. 气质
 

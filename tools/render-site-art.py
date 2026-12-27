@@ -59,22 +59,14 @@ background = ElementTree.parse(res / "values/icon_colors.xml").find(
 ).text
 mark = "".join(icon_paths())
 badge = f'<rect x="18" y="18" width="72" height="72" rx="16.56" fill="{background}"/>{mark}'
-screenshot = base64.b64encode((site / "shots/map.webp").read_bytes()).decode("ascii")
+city = base64.b64encode((site / "city.webp").read_bytes()).decode("ascii")
 card = f"""
-<rect width="1200" height="630" fill="#0D0D14"/>
-<defs><clipPath id="phone"><rect x="760" y="64" width="394" height="701" rx="56"/></clipPath></defs>
-<g transform="translate(48 72) scale(1.3333333333)">{badge}</g>
-<g font-family="Inter, DejaVu Sans, WenQuanYi Zen Hei, sans-serif">
-  <text x="72" y="308" fill="#F7F7FA" font-weight="700" font-size="76">Geoshift</text>
-  <text x="72" y="389" fill="#F7F7FA" font-weight="700" font-size="48">系统级虚拟定位，</text>
-  <text x="72" y="450" fill="#F7F7FA" font-weight="700" font-size="48">不碰你的应用</text>
-  <text x="72" y="519" fill="#9999AA" font-size="25">定位 · 卫星 · Wi-Fi · 基站 · 蓝牙 均在系统侧运行</text>
-  <text x="72" y="559" fill="#9999AA" font-size="25">LSPosed 2.2+ / Vector · 无需任何 Key · 开源</text>
+<rect width="1200" height="630" fill="#ffffff"/>
+<image y="230" width="1200" height="400" xlink:href="data:image/webp;base64,{city}"/>
+<g text-anchor="middle" fill="#141416" font-family="Liberation Sans, WenQuanYi Zen Hei, sans-serif">
+  <text x="600" y="134" font-size="108" font-weight="700" letter-spacing="-5">Geoshift</text>
+  <text x="600" y="200" font-size="38" font-weight="600">Android 虚拟定位与路线模拟</text>
 </g>
-<rect x="72" y="590" width="48" height="5" fill="{background}"/>
-<image x="760" y="64" width="394" height="701" clip-path="url(#phone)"
- xlink:href="data:image/webp;base64,{screenshot}"/>
-<rect x="760" y="64" width="394" height="701" rx="56" fill="none" stroke="#363645" stroke-width="2"/>
 """
 
 with TemporaryDirectory() as directory:
