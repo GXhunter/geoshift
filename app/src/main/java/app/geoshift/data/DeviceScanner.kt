@@ -158,23 +158,27 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         val refreshed = mutableSetOf<Int>()
         var denied = false
         var unavailable = false
-        for (network in networks) {
+        // Start all requests before waiting so a slow SIM cannot use up the other SIM's turn.
+        val pending = networks.mapNotNull { network ->
             try {
                 val m = tm.forSim(network.subscriptionId)
-                if (m == null) {
-                    unavailable = true
-                    continue
-                }
-                val rows = refresh(m).orEmpty().mapNotNull { parse(it)?.let(network::tag) }
-                if (rows.isEmpty()) continue
-                refreshed += network.subscriptionId
-                out.addAll(rows)
-                recentServing.record(network.subscriptionId, rows, SystemClock.elapsedRealtime())
+                if (m == null) unavailable = true
+                m?.let { requestRefresh(it) }?.let { network to it }
             } catch (_: SecurityException) {
                 denied = true
+                null
             } catch (_: IllegalStateException) {
                 unavailable = true
+                null
             }
+        }
+        val deadline = SystemClock.elapsedRealtime() + 2500L
+        for ((network, request) in pending) {
+            val rows = request.await(deadline).mapNotNull { parse(it)?.let(network::tag) }
+            if (rows.isEmpty()) continue
+            refreshed += network.subscriptionId
+            out.addAll(rows)
+            recentServing.record(network.subscriptionId, rows, SystemClock.elapsedRealtime())
         }
         // requestCellInfoUpdate 按订阅返回；allCellInfo 是所有卡的缓存，不能按调用方卡槽标记。
         if (networks.isEmpty() || refreshed.size < networks.size) {
@@ -235,24 +239,41 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         return DeviceRadioState(gen, detail, wifiEnabled, operator)
     }
 
-    /** Asks the modem for fresh cell info; null on timeout or error. */
-    private fun refresh(m: TelephonyManager): List<CellInfo>? {
+    private class CellRefresh {
+        private val answer = AtomicReference<List<CellInfo>?>()
+        private val latch = CountDownLatch(1)
+
+        fun complete(cells: List<CellInfo>?) {
+            answer.set(cells)
+            latch.countDown()
+        }
+
+        fun await(deadline: Long): List<CellInfo> {
+            try {
+                latch.await((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            return answer.get().orEmpty()
+        }
+    }
+
+    private fun requestRefresh(m: TelephonyManager): CellRefresh? {
         if (Build.VERSION.SDK_INT < 29) return null
-        val answer = AtomicReference<List<CellInfo>?>()
-        val latch = CountDownLatch(1)
+        val request = CellRefresh()
         try {
             m.requestCellInfoUpdate(Runnable::run, object : TelephonyManager.CellInfoCallback() {
-                override fun onCellInfo(cells: MutableList<CellInfo>) { answer.set(cells); latch.countDown() }
-                override fun onError(code: Int, detail: Throwable?) { latch.countDown() }
+                override fun onCellInfo(cells: MutableList<CellInfo>) = request.complete(cells)
+                override fun onError(code: Int, detail: Throwable?) = request.complete(null)
             })
-            latch.await(2500, TimeUnit.MILLISECONDS)
         } catch (e: SecurityException) {
             throw e
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+        } catch (e: IllegalStateException) {
+            throw e
         } catch (_: Exception) {
+            return null
         }
-        return answer.get()
+        return request
     }
 
     /** Temporary GNSS reception observer started alongside real location acquisition. */
