@@ -536,6 +536,14 @@ fun RouteMapPreview(
             }
         }
         AndroidView(factory = { holder }, modifier = Modifier.fillMaxSize())
+        Text(
+            source.attribution,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.BottomStart).padding(end = 108.dp)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
         Surface(
             onClick = onOpenFullMap,
             shape = CircleShape,

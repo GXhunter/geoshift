@@ -61,6 +61,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SwipeToDismissBox
@@ -80,6 +81,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -554,8 +556,14 @@ fun HistoryScreen(
         }
     }
     sheet?.let { row ->
-        ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            Column {
+        val route = if (row.key == "routes") s.routes.firstOrNull { it.id == row.id } else null
+        val fixedPreview = route != null && LocalConfiguration.current.screenHeightDp >= 520
+        ModalBottomSheet(
+            onDismissRequest = { sheet = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = route != null),
+        ) {
+            // Keep the original scrollable sheet for places and environments.
+            Column(if (fixedPreview) Modifier else Modifier.verticalScroll(rememberScrollState())) {
                 Row(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(row.icon)
                     Spacer(Modifier.width(14.dp))
@@ -566,7 +574,6 @@ fun HistoryScreen(
                     }
                 }
                 val close = { sheet = null }
-                val route = if (row.key == "routes") s.routes.firstOrNull { it.id == row.id } else null
                 if (route != null) {
                     if (s.settings.privacyAccepted && route.points.size >= 2) {
                         RouteMapPreview(
@@ -584,12 +591,10 @@ fun HistoryScreen(
                         RoutePreview(route.points)
                     }
                 }
-                Column(
-                    Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(bottom = 24.dp),
-                ) {
+                val actions = if (fixedPreview) {
+                    Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+                } else Modifier
+                Column(actions.padding(bottom = 24.dp)) {
                     Spacer(Modifier.size(12.dp))
                     val envRecord = if (row.key == "environments") s.environments.firstOrNull { it.id == row.id } else null
                     if (envRecord != null) {
