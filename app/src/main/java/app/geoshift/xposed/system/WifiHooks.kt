@@ -8,6 +8,7 @@ import app.geoshift.xposed.Diag
 import app.geoshift.xposed.Fakes
 import app.geoshift.xposed.Hooker
 import app.geoshift.xposed.Log
+import app.geoshift.xposed.PhoneRecipients
 import app.geoshift.xposed.Reflect
 import app.geoshift.xposed.Sim
 import io.github.libxposed.api.XposedInterface
@@ -41,6 +42,8 @@ class WifiHooks(private val hooks: Hooker, private val loader: ClassLoader, priv
         if (uid < 10000 || isOwnUid(uid)) return null
         val c = Sim.config
         if (!c.wifiOn || !AppScope.covers(c, uid)) return null
+        // SystemUI needs the real connection for both the status icon and the WLAN panel.
+        if (PhoneRecipients.keepDeviceState(uid)) return null
         return c
     }
 
