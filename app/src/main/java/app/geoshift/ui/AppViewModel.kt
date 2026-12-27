@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.geoshift.core.Geo
 import app.geoshift.core.SimConfig
 import app.geoshift.core.TerrainElevation
+import app.geoshift.AppLog
 import app.geoshift.data.Capabilities
 import app.geoshift.data.CellPreset
 import app.geoshift.data.EnvironmentRecord
@@ -223,7 +224,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val logEntry = if (e is app.geoshift.data.UserError) {
                     message
                 } else {
-                    android.util.Log.e("Geoshift", message, e)
+                    AppLog.e(e)
                     "错误 [${e.javaClass.simpleName}] $message\n${app.geoshift.xposed.Diag.formatStack(e, maxFrames = 6, maxChars = 600)}"
                 }
                 withContext(Dispatchers.IO) { store.log(logEntry) }

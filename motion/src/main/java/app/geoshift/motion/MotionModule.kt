@@ -1,11 +1,14 @@
 package app.geoshift.motion
 
+import android.app.Application
 import android.content.ContentResolver
 import android.content.Context
+import android.content.ContextWrapper
 import android.database.Cursor
 import android.database.CursorWrapper
 import android.database.MatrixCursor
 import android.hardware.Sensor
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.LocationManager
 import android.net.Uri
@@ -15,6 +18,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.SparseBooleanArray
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
@@ -24,6 +28,7 @@ import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Companion Xposed module for Geoshift: synthesizes STEP_COUNTER, STEP_DETECTOR, ACCELEROMETER,
@@ -51,7 +56,6 @@ class MotionModule : XposedModule() {
     private val counterTracker = StepCounterTracker()
     private val dispatchingSelf = ThreadLocal<Boolean>()
     private var dispatchMethod: Method? = null
-    private var sensorHandleMethod: Method? = null
 
     private val workerThread by lazy { HandlerThread("geoshift-motion").apply { start() } }
     private val worker by lazy { Handler(workerThread.looper) }
@@ -70,7 +74,7 @@ class MotionModule : XposedModule() {
         if (MiuiStepsFilter.isAuxiliaryProcess(processName)) return
         installed = true
         log(Log.INFO, TAG, "loaded in ${param.packageName} ($processName)")
-        installSensorHooks(param.classLoader)
+        watchApplication()
         installMiuiStepsHook()
         installProbeGuard()
         // Start lightweight polling immediately so apps that read steps on demand (e.g. WeChat via
@@ -78,11 +82,48 @@ class MotionModule : XposedModule() {
         ensureTicker()
     }
 
-    private fun installSensorHooks(loader: ClassLoader) {
+    /** Obtain the actual application as soon as its public Context services are available. */
+    private fun watchApplication() {
         try {
-            sensorHandleMethod = Sensor::class.java.getDeclaredMethod("getHandle").apply { isAccessible = true }
-            val baseQueue = Class.forName("android.hardware.SystemSensorManager\$BaseEventQueue", false, loader)
-            val sensorQueue = Class.forName("android.hardware.SystemSensorManager\$SensorEventQueue", false, loader)
+            val attach = ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+            val registration = AtomicReference<XposedInterface.HookHandle>()
+            registration.set(hook(attach).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                val result = chain.proceed()
+                val app = chain.thisObject as? Application
+                if (app != null && appContext == null) {
+                    appContext = app
+                    installSensorHooks(app.baseContext)
+                    registration.getAndSet(null)?.unhook()
+                }
+                result
+            })
+        } catch (t: Throwable) {
+            log(Log.WARN, TAG, "Cannot observe application startup in $processName", t)
+        }
+    }
+
+    private fun installSensorHooks(context: Context) {
+        try {
+            val manager = checkNotNull(context.getSystemService(SensorManager::class.java))
+            // Match the concrete manager's queue contract, including vendor subclasses.
+            val sensorQueue = generateSequence<Class<*>>(manager.javaClass) { it.superclass }
+                .flatMap { it.declaredClasses.asSequence() }
+                .firstOrNull { queue ->
+                    queue.declaredConstructors.any { ctor ->
+                        SensorEventListener::class.java in ctor.parameterTypes
+                    } && queue.declaredMethods.any { it.name == "dispatchSensorEvent" }
+                } ?: error("No compatible sensor event queue")
+            val baseQueue = checkNotNull(sensorQueue.superclass)
+            val active = baseQueue.declaredFields.single {
+                it.type == SparseBooleanArray::class.java && !Modifier.isStatic(it.modifiers)
+            }.apply { isAccessible = true }
+
+            fun activeHandles(queue: Any): Set<Int> {
+                val flags = active.get(queue) as SparseBooleanArray
+                return buildSet {
+                    for (i in 0 until flags.size()) if (flags.valueAt(i)) add(flags.keyAt(i))
+                }
+            }
 
             dispatchMethod = sensorQueue.declaredMethods.firstOrNull {
                 it.name == "dispatchSensorEvent" && it.parameterTypes.contentEquals(
@@ -116,23 +157,26 @@ class MotionModule : XposedModule() {
                 when (m.name) {
                     "addSensor" -> if (m.parameterTypes.firstOrNull() == Sensor::class.java) {
                         hook(m).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                            val sensor = chain.args[0] as? Sensor
+                            val q = chain.thisObject ?: return@intercept chain.proceed()
+                            if (sensor == null || !sensorQueue.isInstance(q) || !isTrackedType(sensor.type))
+                                return@intercept chain.proceed()
+                            // Registration changes the queue's active set while the listener lock is held.
+                            // Sensor.id is NOT the dispatch handle. Never guess when the change is ambiguous.
+                            val before = activeHandles(q)
                             val ok = chain.proceed()
                             if (ok == true) {
-                                val sensor = chain.args[0] as? Sensor
-                                val q = chain.thisObject
-                                if (sensor != null && q != null && isTrackedType(sensor.type)) {
-                                    track(q, sensor)
-                                }
+                                addedHandle(before, activeHandles(q))?.let { track(q, it, sensor.type) }
                             }
                             ok
                         }
                     }
                     "removeSensor" -> if (m.parameterTypes.firstOrNull() == Sensor::class.java) {
                         hook(m).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
-                            val sensor = chain.args[0] as? Sensor
                             val q = chain.thisObject
-                            if (sensor != null && q != null) untrack(q, sensor)
-                            chain.proceed()
+                            val result = chain.proceed()
+                            if (q != null && queues.containsKey(q)) retainActive(q, activeHandles(q))
+                            result
                         }
                     }
                     "dispose" -> {
@@ -356,19 +400,14 @@ class MotionModule : XposedModule() {
             type == Sensor.TYPE_ACCELEROMETER ||
             type == Sensor.TYPE_LINEAR_ACCELERATION
 
-    private fun handleOf(sensor: Sensor): Int =
-        runCatching { (sensorHandleMethod?.invoke(sensor) as? Int) ?: -1 }.getOrDefault(-1)
-
-    private fun track(queue: Any, sensor: Sensor) {
-        val h = handleOf(sensor)
-        if (h < 0) return
+    private fun track(queue: Any, h: Int, type: Int) {
         val first = synchronized(queues) {
             val empty = queues.isEmpty()
-            queues.getOrPut(queue) { TrackedQueue() }.handles[h] = sensor.type
+            queues.getOrPut(queue) { TrackedQueue() }.handles[h] = type
             empty
         }
         idlePollMs = POLL_MS
-        log(Log.INFO, TAG, "tracked sensor type=${sensor.type} in $processName")
+        log(Log.INFO, TAG, "tracked sensor type=$type in $processName")
         ensureTicker()
         if (first) worker.post {
             worker.removeCallbacks(tickRunnable)
@@ -376,12 +415,10 @@ class MotionModule : XposedModule() {
         }
     }
 
-    private fun untrack(queue: Any, sensor: Sensor) {
-        val h = handleOf(sensor)
-        if (h < 0) return
+    private fun retainActive(queue: Any, active: Set<Int>) {
         synchronized(queues) {
             val tq = queues[queue] ?: return
-            tq.handles.remove(h)
+            tq.handles.keys.retainAll(active)
             if (tq.handles.isEmpty()) queues.remove(queue)
         }
     }
@@ -462,7 +499,7 @@ class MotionModule : XposedModule() {
     }
 
     private fun queryGeoshift(nowMs: Long): MotionState {
-        val ctx = currentContext() ?: return MotionState(false, false, 0.0, 0L, nowMs)
+        val ctx = appContext ?: return MotionState(false, false, 0.0, 0L, nowMs)
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return MotionState(false, false, 0.0, 0L, nowMs)
         val extras = Bundle().apply { putString("k", MOTION_KEY) }
@@ -482,16 +519,6 @@ class MotionModule : XposedModule() {
         )
     }
 
-    private fun currentContext(): Context? {
-        appContext?.let { return it }
-        return try {
-            val at = Class.forName("android.app.ActivityThread")
-            (at.getMethod("currentApplication").invoke(null) as? Context)?.also { appContext = it }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
     private companion object {
         const val TAG = "GeoshiftMotion"
         const val COMMAND = "geoshift"
@@ -504,3 +531,7 @@ class MotionModule : XposedModule() {
         const val IDLE_TICK_MS = 1500L
     }
 }
+
+/** Only a single, newly enabled sensor can belong to this registration. */
+internal fun addedHandle(before: Set<Int>, after: Set<Int>): Int? =
+    (after - before).singleOrNull()?.takeIf { it >= 0 }

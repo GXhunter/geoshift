@@ -1,5 +1,7 @@
 package app.geoshift.data
 
+import androidx.core.content.edit
+
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -56,7 +58,7 @@ internal class LocalHistory(private val engine: Geoshift) {
     }
 
     @Synchronized fun toggle(on: Boolean) {
-        prefs.edit().putBoolean("local", on).apply()
+        prefs.edit { putBoolean("local", on) }
         enabled.value = on
     }
 

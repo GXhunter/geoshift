@@ -1,5 +1,6 @@
 package app.geoshift.xposed.system
 
+import android.content.Context
 import android.location.Location
 import android.os.Binder
 import android.os.Handler
@@ -10,6 +11,7 @@ import app.geoshift.core.LatLon
 import app.geoshift.core.SimConfig
 import app.geoshift.xposed.AppScope
 import app.geoshift.xposed.CallbackOwners
+import app.geoshift.xposed.Contexts
 import app.geoshift.xposed.Diag
 import app.geoshift.xposed.Fakes
 import app.geoshift.xposed.Hooker
@@ -30,6 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
  * cached last fixes and replays after stopping are rewritten as well.
  */
 class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) {
+    private lateinit var packetType: Class<*>
     private val providers = listOf("gps", "network", "fused")
     private class ManagerMeta(val name: String, @Volatile var provider: Any? = null, @Volatile var lock: Any? = null)
     private val managers: MutableSet<Any> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
@@ -81,6 +84,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
         check(reportsCount > 0 && cachedCount > 0) {
             "定位入口缺失：report=$reportsCount, last=$cachedCount；候选：${LocationCompat.describeLocationCandidates(lpm)}"
         }
+        packetType = entries.reports.first().parameterTypes.first()
         hooks.constructors(lpm) { c -> hooks.after(c) { managers.add(it.thisObject!!) } }
         for (m in entries.reports) hooks.before(m, ::onReport)
         for (m in entries.cached) {
@@ -129,7 +133,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
             return
         }
         try {
-            call.args[0] = Fakes.wrap(Fakes.location(c, if (name == "passive") "gps" else name))
+            call.args[0] = Fakes.wrap(packet.javaClass, Fakes.location(c, if (name == "passive") "gps" else name))
         } catch (e: Throwable) {
             call.drop()
             Log.e("passive report", e)
@@ -157,7 +161,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
         if (c == null) {
             if (staleSimulated(result, name)) {
                 val restored = afterStop(provider)
-                call.result = if (returnsResult) restored?.let { Fakes.wrap(it) } else restored
+                call.result = if (returnsResult) restored?.let { Fakes.wrap(call.returnType, it) } else restored
             }
             return
         }
@@ -166,13 +170,13 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
             // Not chosen: the real last fix, never a simulated one left in the provider cache.
             if (result != null && nearSimulated(c, result)) {
                 val real = realFix(provider)
-                call.result = if (returnsResult) real?.let { Fakes.wrap(it) } else real
+                call.result = if (returnsResult) real?.let { Fakes.wrap(call.returnType, it) } else real
             }
             return
         }
         try {
             val fake = Fakes.location(target, provider)
-            call.result = if (returnsResult) Fakes.wrap(fake) else fake
+            call.result = if (returnsResult) Fakes.wrap(call.returnType, fake) else fake
         } catch (e: Throwable) {
             call.result = null
             Log.e("cached location", e)
@@ -278,7 +282,12 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
     internal fun installRegistrations() {
         val lms = Reflect.firstClass(listOf("com.android.server.location.LocationManagerService",
             "com.android.server.LocationManagerService"), loader, "定位服务")
-        if (lms != null) hooks.constructors(lms) { c -> hooks.after(c) { call -> call.thisObject?.let { attachService(it) } } }
+        if (lms != null) hooks.constructors(lms) { c ->
+            hooks.after(c) { call ->
+                call.args.filterIsInstance<Context>().firstOrNull()?.let(Contexts::attach)
+                call.thisObject?.let { attachService(it) }
+            }
+        }
         var n = watchServiceHierarchy(lms, onLocationRegistered)
         val tr = Reflect.classOrNull("com.android.server.TelephonyRegistry", loader)
         if (tr != null) {
@@ -373,7 +382,7 @@ class LocationHooks(private val hooks: Hooker, private val loader: ClassLoader) 
                 if (active() == null) break
                 val provider = meta.provider ?: Reflect.get(manager, "mProvider", "定位泵")!!.also { meta.provider = it }
                 val lock = meta.lock ?: ownerLock(provider).also { meta.lock = it }
-                val packet = Fakes.wrap(Fakes.location(c, name))
+                val packet = Fakes.wrap(packetType, Fakes.location(c, name))
                 synchronized(lock) {
                     injecting.set(true)
                     try { Reflect.call(manager, "onReportLocation", packet) } finally { injecting.set(false) }

@@ -7,6 +7,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.animation.LinearInterpolator
@@ -273,7 +274,7 @@ private class NativeLayers(
 
     private fun circle(sizeDp: Int, fill: Int, stroke: Int): Bitmap {
         val size = (sizeDp * density).toInt().coerceAtLeast(4)
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bitmap)
         val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         val r = size / 2f

@@ -3,6 +3,7 @@ package app.geoshift.data
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AppOpsManager
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationListener
@@ -13,6 +14,8 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings.canDrawOverlays
+import androidx.core.content.edit
+import app.geoshift.AppLog
 import app.geoshift.BuildConfig
 import app.geoshift.core.carrierName
 import app.geoshift.core.CellSpec
@@ -76,7 +79,7 @@ enum class RecordKind(val label: String) { PLACES("位置"), ROUTES("路线"), W
  * operations must run off the main thread.
  */
 class Geoshift private constructor(context: Context) {
-    val app: Context = context.applicationContext
+    val app = context.applicationContext as Application
     val store = Store(app)
     internal val autoArea = AutoArea()
     internal val history = LocalHistory(this)
@@ -117,7 +120,7 @@ class Geoshift private constructor(context: Context) {
             try {
                 runCatching { resumeAfterRestart() }.onFailure {
                     if (it !is CancellationException) {
-                        android.util.Log.e("Geoshift", "resumeAfterRestart failed", it)
+                        AppLog.e(it, "resumeAfterRestart failed")
                         runCatching { store.log("恢复状态失败：${it.javaClass.simpleName} ${it.message.orEmpty()}".trim()) }
                     }
                 }
@@ -136,7 +139,7 @@ class Geoshift private constructor(context: Context) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    android.util.Log.e("Geoshift", "sync xposed config failed", e)
+                    AppLog.e(e, "sync xposed config failed")
                     store.log("同步配置异常 [${e.javaClass.simpleName}] ${e.message.orEmpty()}".trim())
                 }
             }
@@ -216,7 +219,7 @@ class Geoshift private constructor(context: Context) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             try {
-                android.util.Log.e("Geoshift", "Uncaught exception on ${thread.name}", e)
+                AppLog.e(e, "Uncaught exception on %s", thread.name)
                 val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                 val stack = Diag.formatStack(e, maxFrames = 30, maxChars = 4000)
                 val body = buildString {
@@ -253,7 +256,7 @@ class Geoshift private constructor(context: Context) {
             bridge.push(simConfig(store.settings.value, store.runtime.value), ::routePoints, store.runtime.value.joystick)
         }.onFailure {
             if (it !is CancellationException) {
-                android.util.Log.e("Geoshift", "pushNow failed", it)
+                AppLog.e(it, "pushNow failed")
                 runCatching { store.log(it.message ?: "同步配置失败：${it.javaClass.simpleName}") }
             }
         }
@@ -314,7 +317,7 @@ class Geoshift private constructor(context: Context) {
         store.log("应用重新启动，已接续仍在运行的模拟")
         // From the background this may be refused; the main screen starts it when it next shows.
         runCatching { SimulationService.start(app) }
-            .onFailure { android.util.Log.w("Geoshift", "SimulationService.start on resume failed", it) }
+            .onFailure { AppLog.w(it, "SimulationService.start on resume failed") }
     }
 
     // ---- Config for the hooks -----------------------------------------------------------------
@@ -1624,7 +1627,7 @@ class Geoshift private constructor(context: Context) {
         if (!BackupStreams.digest(input).contentEquals(BackupStreams.digest(file.inputStream()))) {
             fail("文件校验失败，请更换存储位置重新导出。")
         }
-        if (file.name.endsWith(".gz")) app.getSharedPreferences("backups", 0).edit().putLong("verified", System.currentTimeMillis()).apply()
+        if (file.name.endsWith(".gz")) app.getSharedPreferences("backups", 0).edit { putLong("verified", System.currentTimeMillis()) }
     }
 
     internal fun preview(uri: Uri) = BackupStreams.read {

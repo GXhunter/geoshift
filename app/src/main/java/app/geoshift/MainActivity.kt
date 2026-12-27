@@ -8,11 +8,11 @@ import app.geoshift.data.formatStorageSize
 import app.geoshift.ui.RestoreDialog
 import android.content.ComponentName
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
         val denied = result.filterValues { !it }.keys
         if (denied.isNotEmpty() && SystemClock.elapsedRealtime() - permissionAskedAt < 600) {
             vm.toast("系统未弹出授权框，请在「权限」中手动允许")
-            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
         }
     }
 
@@ -146,11 +146,11 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS)
             SystemTarget.WIFI_PERMISSION ->
                 if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.NEARBY_WIFI_DEVICES)
-            SystemTarget.OVERLAY -> start(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            SystemTarget.OVERLAY -> start(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))
             SystemTarget.MOCK_APP -> start(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
             SystemTarget.LOCATION_SWITCH -> start(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             SystemTarget.LSPOSED -> openLsposed()
-            SystemTarget.APP_DETAILS -> start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            SystemTarget.APP_DETAILS -> start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
         }
     }
 

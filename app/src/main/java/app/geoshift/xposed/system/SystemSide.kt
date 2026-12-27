@@ -1,5 +1,6 @@
 package app.geoshift.xposed.system
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
@@ -33,6 +34,16 @@ class SystemSide(private val hooks: Hooker, private val loader: ClassLoader) {
     fun install() {
         Diag.isSystemServer = true
         Diag.processName = "system_server"
+        // SystemServer passes its process context to the service manager before starting services.
+        step("hook_errors", "系统上下文") {
+            Reflect.classOrNull("com.android.server.SystemServiceManager", loader)?.let { manager ->
+                hooks.constructors(manager) { ctor ->
+                    hooks.after(ctor) { call ->
+                        call.args.filterIsInstance<Context>().firstOrNull()?.let(Contexts::attach)
+                    }
+                }
+            }
+        }
         val location = LocationHooks(hooks, loader)
         step("hook_errors", "命令通道") { hookCommands(location) }
         // Install callback-owner tracking independently of LocationHooks so CallbackHooks still

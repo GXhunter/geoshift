@@ -183,7 +183,8 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         // requestCellInfoUpdate 按订阅返回；allCellInfo 是所有卡的缓存，不能按调用方卡槽标记。
         if (networks.isEmpty() || refreshed.size < networks.size) {
             try {
-                val cached = tm.allCellInfo.orEmpty().mapNotNull(::parse).fromRadioCache(networks)
+                val cached = tm.allCellInfo.orEmpty().mapNotNull(::parse)
+                    .fromRadioCache(networks, recentServing.snapshot(SystemClock.elapsedRealtime()))
                 out.addAll(cached.filterNot { it.subscriptionId in refreshed })
             } catch (_: SecurityException) {
                 denied = true

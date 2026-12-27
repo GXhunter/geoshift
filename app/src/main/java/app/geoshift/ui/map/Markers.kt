@@ -8,6 +8,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
 
 /** Simulated position while simulating: fresh green, as the "模拟中" state elsewhere in the app. */
 private const val SIM_ACTIVE = 0xFF00B386.toInt()
@@ -43,7 +45,7 @@ private fun labelledDot(context: Context, label: String, color: Int, filledTag: 
     val half = halo + gap + tagH + 3 * d // dot centre to the bottom of the tag (plus shadow room)
     val w = maxOf(2 * halo, tagW + 8 * d).toInt() + 2
     val h = (2 * half).toInt() + 2
-    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val cx = w / 2f
@@ -79,7 +81,7 @@ private fun labelledDot(context: Context, label: String, color: Int, filledTag: 
     }
     val fm = text.fontMetrics
     c.drawText(label, cx - text.measureText(label) / 2, rect.centerY() - (fm.ascent + fm.descent) / 2, text)
-    return BitmapDrawable(context.resources, bitmap)
+    return bitmap.toDrawable(context.resources)
 }
 
 /** The simulated (virtual) position: big, violet when idle, green while simulating, filled tag. */
@@ -95,7 +97,7 @@ internal fun pinDrawable(context: Context): BitmapDrawable {
     val d = context.resources.displayMetrics.density
     val w = (34 * d).toInt()
     val h = (44 * d).toInt()
-    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val cx = w / 2f
@@ -111,7 +113,7 @@ internal fun pinDrawable(context: Context): BitmapDrawable {
     c.drawPath(path, p)
     p.color = 0xFFFFFFFF.toInt()
     c.drawCircle(cx, r + 2 * d, 5.5f * d, p)
-    return BitmapDrawable(context.resources, bitmap)
+    return bitmap.toDrawable(context.resources)
 }
 
 /** Compact circular marker for saved / auto-captured environment records on the map. */
@@ -122,7 +124,7 @@ internal fun envMarker(context: Context, autoCaptured: Boolean, selected: Boolea
     val ring = (if (selected) 9.5f else 7f) * d
     val core = (if (selected) 6.5f else 4.5f) * d
     val size = (outer * 2).toInt() + 4
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val cx = size / 2f
@@ -139,12 +141,12 @@ internal fun envMarker(context: Context, autoCaptured: Boolean, selected: Boolea
     c.drawCircle(cx, cy, core, p)
     p.color = 0xFFFFFFFF.toInt()
     c.drawCircle(cx, cy, (if (selected) 2.2f else 1.5f) * d, p)
-    return BitmapDrawable(context.resources, bitmap)
+    return bitmap.toDrawable(context.resources)
 }
 
 internal fun clusterBadge(density: Float, count: Int): Bitmap {
     val size = (36 * density).toInt()
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val center = size / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }

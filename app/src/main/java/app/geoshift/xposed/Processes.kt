@@ -49,21 +49,15 @@ class PhoneSide(private val hooks: Hooker, private val loader: ClassLoader) {
         var n = 0
         for (name in listOf("com.android.phone.PhoneInterfaceManager", "com.android.phone.HwPhoneInterfaceManager"))
             n += hookClass(Reflect.classOrNull(name, loader))
-        // OEM ROMs may publish a subclass that overrides these queries: hook the class of the object
-        // actually registered as "phone", now or when it registers.
-        try {
-            val sm = Class.forName("android.os.ServiceManager")
-            Reflect.callStatic(sm, "checkService", "phone")?.let { n += hookChain(it.javaClass) }
-            hooks.declared(sm, "addService") { m ->
-                hooks.after(m) { call ->
-                    if (call.args.size > 1 && call.args[0] == "phone" && call.args[1] != null) {
-                        val added = hookChain(call.args[1]!!.javaClass)
-                        if (added > 0) report(true, "installed", "电话服务基站入口已安装（注册对象 $added 处）")
-                    }
-                }
+        // AIDL stubs attach their concrete owner before publication. Observe the public Binder
+        // interface to pick up OEM overrides without looking up a private service registry.
+        hooks.declared(Binder::class.java, "attachInterface") { method ->
+            hooks.after(method) { call ->
+                if (call.arg(1) != "com.android.internal.telephony.ITelephony") return@after
+                val owner = call.arg(0) ?: return@after
+                val added = hookChain(owner.javaClass)
+                if (added > 0) report(true, "installed", "电话服务基站入口已安装（注册对象 $added 处）")
             }
-        } catch (e: Throwable) {
-            Log.e("phone service lookup", e)
         }
         Log.i("phone cell hooks: $n")
         report(n > 0, if (n > 0) "installed" else "error", if (n > 0) "电话服务基站入口已安装（$n 处）" else "电话服务未找到基站查询入口")

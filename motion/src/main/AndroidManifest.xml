@@ -2,5 +2,8 @@
     <application
         android:label="Geoshift Motion"
         android:description="@string/module_description"
-        android:allowBackup="false"/>
+        android:icon="@drawable/ic_motion"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"/>
 </manifest>

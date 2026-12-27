@@ -19,7 +19,7 @@ EMULATOR=1 ./build-release.sh   # 额外打包 x86_64 原生库，产出 -emulat
 
 SDK 默认取 `../android/sdk`（可用 ANDROID_HOME 覆盖）。
 
-只编译不签名：`./gradlew assembleRelease`。
+`./gradlew assembleRelease` 生成同时支持 ARM64 和 x86_64 的未签名 APK。使用 `./gradlew assembleRelease -PsplitApks` 可分别生成两个架构的未签名 APK。默认发布脚本只签名 ARM64 版本。
 
 ## 开发记录
 

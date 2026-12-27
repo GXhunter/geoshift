@@ -1,5 +1,6 @@
 package app.geoshift.xposed
 
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -13,6 +14,7 @@ import app.geoshift.core.SimConfig
 import io.github.libxposed.api.XposedInterface
 import kotlinx.serialization.builtins.ListSerializer
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 
 /** Names shared by the app and the hooks. */
@@ -33,21 +35,23 @@ object Bridge {
     val ROUTE_SERIALIZER = ListSerializer(LatLon.serializer())
 }
 
-/** Contexts inside a hooked process, fetched lazily (none exists yet when the module loads). */
+/** The process owns the Application or system context. Never keep a component alive here. */
 object Contexts {
-    @Volatile private var cached: Context? = null
+    @Volatile private var cached = WeakReference<Context>(null)
 
-    fun get(): Context? {
-        cached?.let { return it }
-        return try {
-            val at = Class.forName("android.app.ActivityThread")
-            val app = at.getMethod("currentApplication").invoke(null) as? Context
-            val ctx = app ?: at.getMethod("currentActivityThread").invoke(null)?.let { thread ->
-                at.getMethod("getSystemContext").invoke(thread) as? Context
+    fun attach(context: Context) {
+        cached = WeakReference(context.applicationContext ?: context)
+    }
+
+    fun get(): Context? = cached.get()?.takeUnless { it is Application && it.baseContext == null }
+
+    /** Called before the phone or Bluetooth application is instantiated. */
+    fun watchApplication(hooks: Hooker) {
+        hooks.constructors(Application::class.java) { ctor ->
+            hooks.after(ctor) { call ->
+                // The base context is attached later, before Application.onCreate.
+                (call.thisObject as? Application)?.let { cached = WeakReference(it) }
             }
-            ctx?.also { cached = it }
-        } catch (_: Throwable) {
-            null
         }
     }
 }

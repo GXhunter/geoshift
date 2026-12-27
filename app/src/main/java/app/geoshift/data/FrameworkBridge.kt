@@ -5,6 +5,8 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
+import androidx.core.content.edit
+import app.geoshift.AppLog
 import app.geoshift.core.LatLon
 import app.geoshift.core.RoutePlan
 import app.geoshift.core.SimConfig
@@ -112,7 +114,7 @@ class FrameworkBridge(private val context: Context) : XposedServiceHelper.OnServ
         Framework(s.frameworkName, s.frameworkVersion, s.apiVersion, s.scope,
             remote = (s.frameworkProperties and XposedService.PROP_CAP_REMOTE) != 0L)
     } catch (e: Throwable) {
-        android.util.Log.w("Geoshift", "describe XposedService failed", e)
+        AppLog.w(e, "describe XposedService failed")
         null
     }
 
@@ -176,7 +178,7 @@ class FrameworkBridge(private val context: Context) : XposedServiceHelper.OnServ
                 }
             }
             val text = config.copy(writtenAt = now).encode()
-            service.getRemotePreferences(Bridge.PREFS_GROUP).edit().putString(Bridge.KEY_CONFIG, text).apply()
+            service.getRemotePreferences(Bridge.PREFS_GROUP).edit { putString(Bridge.KEY_CONFIG, text) }
             // Vector does not push preference changes into system_server; hand it the config directly.
             command("SET", Bundle().apply { putString("config", text) })
             lastStable = stable
@@ -187,7 +189,7 @@ class FrameworkBridge(private val context: Context) : XposedServiceHelper.OnServ
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            android.util.Log.e("Geoshift", "push xposed config failed", e)
+            AppLog.e(e, "push xposed config failed")
             throw UserError("写入 Xposed 配置失败：${e.javaClass.simpleName}。请确认框架支持 libxposed API 101+。")
         }
     }
@@ -226,11 +228,11 @@ class FrameworkBridge(private val context: Context) : XposedServiceHelper.OnServ
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         lm.sendExtraCommand(Bridge.COMMAND, name, extras)
         extras.getString("error")?.takeIf { it.isNotBlank() }?.let { err ->
-            android.util.Log.e("Geoshift", "system_server command $name error: $err")
+            AppLog.e("system_server command %s error: %s", name, err)
         }
         extras
     } catch (e: Throwable) {
-        android.util.Log.w("Geoshift", "command $name failed", e)
+        AppLog.w(e, "command %s failed", name)
         null
     }
 }

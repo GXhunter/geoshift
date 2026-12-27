@@ -51,6 +51,7 @@ class Module : XposedModule() {
         if (installed) return
         try {
             val hooks = Hooker(this)
+            if (process == "com.android.phone" || process in BLUETOOTH) Contexts.watchApplication(hooks)
             when {
                 process == "com.android.phone" -> {
                     installed = true

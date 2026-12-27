@@ -1,5 +1,6 @@
 package app.geoshift.xposed
 
+import app.geoshift.AppLog
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
@@ -14,17 +15,17 @@ object Log {
 
     fun i(message: String) {
         val logged = xposed?.let { runCatching { it.log(android.util.Log.INFO, TAG, message) }.isSuccess } == true
-        if (!logged) runCatching { android.util.Log.i(TAG, message) }
+        if (!logged) runCatching { AppLog.i(message) }
     }
 
     fun w(message: String, error: Throwable? = null) {
         val logged = xposed?.let { runCatching { it.log(android.util.Log.WARN, TAG, message, error) }.isSuccess } == true
-        if (!logged) runCatching { android.util.Log.w(TAG, message, error) }
+        if (!logged) runCatching { AppLog.w(error, message) }
     }
 
     fun e(message: String, error: Throwable? = null) {
         xposed?.let { runCatching { it.log(android.util.Log.ERROR, TAG, message, error) } }
-        runCatching { android.util.Log.e(TAG, message, error) }
+        runCatching { AppLog.e(error, message) }
     }
 }
 

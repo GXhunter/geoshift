@@ -73,6 +73,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +82,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,6 +143,16 @@ private const val FOLDER_UNGROUPED = ""
 
 private enum class Sort(val label: String) { CUSTOM("自定义顺序"), NEWEST("最新添加"), OLDEST("最早添加"), NAME("按名称排序") }
 
+private class HistoryListState(val query: MutableState<String>, val sort: MutableState<Sort>, val scroll: LazyListState)
+
+@Composable
+private fun rememberHistoryList(vararg filters: Any): HistoryListState {
+    val query = rememberSaveable { mutableStateOf("") }
+    val sort = rememberSaveable { mutableStateOf(Sort.CUSTOM) }
+    val scroll = rememberSaveable(query.value, sort.value, *filters, saver = LazyListState.Saver) { LazyListState() }
+    return remember(query, sort, scroll) { HistoryListState(query, sort, scroll) }
+}
+
 private data class HistoryRow(
     val key: String, val id: String, val name: String, val detail: String, val time: Long,
     val icon: ImageVector, val position: LatLon?,
@@ -179,15 +191,14 @@ fun HistoryScreen(
             }
         }
     }
-    var query by rememberSaveable { mutableStateOf("") }
-    var sort by rememberSaveable { mutableStateOf(Sort.CUSTOM) }
     var selectedFolder by rememberSaveable { mutableStateOf(FOLDER_ALL) }
-    // Keep offsets outside the loading branch while rows are rebuilt asynchronously.
-    val placesState = rememberSaveable(query, sort, saver = LazyListState.Saver) { LazyListState() }
-    val routesState = rememberSaveable(query, sort, saver = LazyListState.Saver) { LazyListState() }
-    val environmentsState = rememberSaveable(
-        query, sort, selectedFolder, view, origin, generation, carrier, saver = LazyListState.Saver,
-    ) { LazyListState() }
+    // Keep each tab's controls and offset alive while another tab or the loading bar is visible.
+    val places = rememberHistoryList()
+    val routes = rememberHistoryList()
+    val environments = rememberHistoryList(selectedFolder, view, origin, generation, carrier)
+    val activeList = when (tab) { 1 -> routes; 2 -> environments; else -> places }
+    var query by activeList.query
+    var sort by activeList.sort
     var sortMenu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<HistoryRow?>(null) }
     var confirmDelete by remember { mutableStateOf<HistoryRow?>(null) }
@@ -251,12 +262,16 @@ fun HistoryScreen(
         selectedIds = emptySet()
     }
 
-    // Rebuilt only when the records, folder filter, search or order change, not on every simulation tick.
-    val result = remember(tab, s.places, s.routes, s.environments, selectedFolder, query, sort, view, origin, generation, carrier) { mutableStateOf<List<HistoryRow>?>(null) }
+    // Build radio summaries once per filter, off the UI thread. Typing only searches the prepared rows.
+    val records = when (tab) { 1 -> s.routes; 2 -> s.environments; else -> s.places }
+    val filter = HistoryFilter(tab, selectedFolder, origin, generation, carrier)
+    val prepared = remember(records, filter) { lazy { filter.rows(s) } }
+    val order = if (tab == 2 && view == 1) Sort.NEWEST else sort
+    val result = remember(prepared, query, order) { mutableStateOf<List<HistoryRow>?>(null) }
     LaunchedEffect(result) {
-        val filter = HistoryFilter(tab, selectedFolder, query, sort, view, origin, generation, carrier)
-        if (filter.query.isNotEmpty()) kotlinx.coroutines.delay(120)
-        result.value = withContext(Dispatchers.Default) { filter.rows(s) }
+        val text = query
+        if (text.isNotEmpty()) kotlinx.coroutines.delay(120)
+        result.value = withContext(Dispatchers.Default) { prepared.value.searchAndSort(text, order) }
     }
     val rows = result.value.orEmpty()
 
@@ -432,7 +447,7 @@ fun HistoryScreen(
         } else {
             LazyColumn(
                 Modifier.weight(1f),
-                state = when (tab) { 1 -> routesState; 2 -> environmentsState; else -> placesState },
+                state = activeList.scroll,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -557,7 +572,8 @@ fun HistoryScreen(
     }
     sheet?.let { row ->
         val route = if (row.key == "routes") s.routes.firstOrNull { it.id == row.id } else null
-        val fixedPreview = route != null && LocalConfiguration.current.screenHeightDp >= 520
+        val fixedPreview = route != null &&
+            LocalWindowInfo.current.containerSize.height >= with(LocalDensity.current) { 520.dp.roundToPx() }
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = route != null),
@@ -1040,7 +1056,7 @@ private fun FilterOptions(label: String, options: List<String>, current: String,
 
 
 private data class HistoryFilter(
-    val tab: Int, val selectedFolder: String, val query: String, val sort: Sort, val view: Int,
+    val tab: Int, val selectedFolder: String,
     val origin: String, val generation: String, val carrier: String,
 ) {
     private fun List<String>.suffix() = if (isEmpty()) "" else joinToString(" #", "  #")
@@ -1058,17 +1074,16 @@ private data class HistoryFilter(
         else -> s.environments
             .filter { env ->
                 if (origin != "" && env.autoCaptured != (origin == "自动")) return@filter false
+                if (selectedFolder != FOLDER_ALL &&
+                    (if (selectedFolder == FOLDER_UNGROUPED) env.folder.isNotBlank() else env.folder != selectedFolder)
+                ) return@filter false
                 if (generation.isNotEmpty() || carrier.isNotEmpty()) {
                     val cells = buildSimCells(env.cells, android.os.Build.VERSION.SDK_INT)
                     if (generation.isNotEmpty() && environmentNetworkGen(cells).label != generation) return@filter false
                     val primary = cells.primaryCell()
                     if (carrier.isNotEmpty() && primary?.let { carrierName(it.mcc, it.mnc) } != carrier) return@filter false
                 }
-                when (selectedFolder) {
-                    FOLDER_ALL -> true
-                    FOLDER_UNGROUPED -> env.folder.isBlank()
-                    else -> env.folder == selectedFolder
-                }
+                true
             }
             .map {
                 val folderTag = if (it.folder.isNotBlank()) "[${it.folder}] " else ""
@@ -1076,13 +1091,17 @@ private data class HistoryFilter(
                     "${folderTag}${if (it.autoCaptured) "自动" else "手动"} · 基站 ${it.cells.size} · Wi-Fi ${it.wifi.size}${it.gnss?.let { g -> " · 卫星 ${g.visibleSatellites} 颗" }.orEmpty()}${if (it.simulatedAtCapture) " · 采集时模拟开启" else ""}" + it.tags.suffix(),
                     it.createdAt, Icons.Rounded.Radar, it.position)
             }
-    }.filter { query.isBlank() || it.name.contains(query, true) || it.detail.contains(query, true) }
-        .let { list ->
-            when (if (tab == 2 && view == 1) Sort.NEWEST else sort) {
-                Sort.CUSTOM -> list
-                Sort.NEWEST -> list.sortedByDescending { it.time }
-                Sort.OLDEST -> list.sortedBy { it.time }
-                Sort.NAME -> list.sortedBy { it.name }
-            }
-        }
+    }
+}
+
+private fun List<HistoryRow>.searchAndSort(query: String, order: Sort): List<HistoryRow> {
+    val matches = if (query.isBlank()) this else filter {
+        it.name.contains(query, true) || it.detail.contains(query, true)
+    }
+    return when (order) {
+        Sort.CUSTOM -> matches
+        Sort.NEWEST -> matches.sortedByDescending { it.time }
+        Sort.OLDEST -> matches.sortedBy { it.time }
+        Sort.NAME -> matches.sortedBy { it.name }
+    }
 }

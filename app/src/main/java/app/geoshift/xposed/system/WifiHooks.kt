@@ -1,5 +1,6 @@
 package app.geoshift.xposed.system
 
+import android.net.NetworkCapabilities
 import android.os.Binder
 import android.os.SystemClock
 import app.geoshift.core.SimConfig
@@ -16,6 +17,18 @@ import java.lang.reflect.Method
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Android 12–16 pass (capabilities, includeLocation, pid, uid, package, attribution).
+ * Validate the prefix once at installation. PID and vendor flags can both look like app UIDs.
+ */
+internal fun connectivityUidIndex(types: Array<Class<*>>): Int? {
+    if (types.size < 6 || types[0] != NetworkCapabilities::class.java ||
+        types[1] != Boolean::class.javaPrimitiveType || types[2] != Int::class.javaPrimitiveType ||
+        types[3] != Int::class.javaPrimitiveType || types[4] != String::class.java ||
+        types[5] != String::class.java) return null
+    return 3
+}
 
 /**
  * Rewrites Wi-Fi replies to apps: scans show only the simulated access point (or nothing), the
@@ -160,15 +173,13 @@ class WifiHooks(private val hooks: Hooker, private val loader: ClassLoader, priv
      */
     private fun installConnectivity(type: Class<*>) {
         if (!installed.add(type)) return
-        val n = hooks.declared(type, "createWithLocationInfoSanitizedIfNecessaryWhenParceled") { m ->
+        var supported = false
+        hooks.declared(type, "createWithLocationInfoSanitizedIfNecessaryWhenParceled") { m ->
+            val uidIndex = connectivityUidIndex(m.parameterTypes) ?: return@declared
             hooks.after(m) { call ->
                 val nc = call.result ?: return@after
-                var uid = -1
-                for (i in 0 until call.argCount) {
-                    val v = call.arg(i) as? Int ?: continue
-                    if (v >= 10000) uid = v
-                }
-                if (uid < 10000) uid = Binder.getCallingUid()
+                // Keep system UIDs intact even when the Binder caller is an unrelated app.
+                val uid = call.arg(uidIndex) as? Int ?: return@after
                 val c = activeFor(uid) ?: return@after
                 try {
                     val info = Reflect.call(nc, "getTransportInfo") ?: return@after
@@ -184,8 +195,12 @@ class WifiHooks(private val hooks: Hooker, private val loader: ClassLoader, priv
                     report(false, "error", "网络连接信息替换失败，已阻止返回真实 Wi-Fi：${e.javaClass.simpleName}", e)
                 }
             }
+            supported = true
         }
-        if (n == 0) Log.w("ConnectivityService sanitize entry not found in ${type.name}")
+        if (!supported) {
+            Log.w("No supported ConnectivityService Wi-Fi recipient signature in ${type.name}")
+            Reflect.recordMissing("ConnectivityService Wi-Fi recipient UID", "Wi-Fi")
+        }
     }
 
     /** Wraps [items] in the declared reply type: a List, or an Android 15+ slice class with a List constructor. */

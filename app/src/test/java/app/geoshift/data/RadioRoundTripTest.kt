@@ -162,6 +162,24 @@ class RadioRoundTripTest {
         assertTrue(history.snapshot(40_001).isEmpty())
     }
 
+    @Test fun cachedScanAndStatusUseTheSameRecentSimEvidence() {
+        val other = ct.copy(subscriptionId = 7, slotIndex = 0, defaultData = false)
+        val networks = listOf(ct, other)
+        val rows = listOf(unicomLte, unicom)
+        val history = RecentServing()
+        history.record(12, listOf(ct.tag(unicomLte)), 100)
+        history.record(7, listOf(other.tag(unicom)), 100)
+        val recent = history.snapshot(200)
+        val cached = rows.fromRadioCache(networks, recent)
+        assertEquals(listOf(12, 7), cached.map { it.subscriptionId })
+        val replay = buildSimCells(cached, 36)
+        assertEquals(unicomLte.cid, replay.single { it.registered }.cid)
+        assertEquals(currentNetworkGen(13, 13, networks, rows, recent), environmentNetworkGen(replay))
+        val switched = networks.map { it.copy(defaultData = !it.defaultData) }
+        assertTrue(rows.fromRadioCache(switched, recent).all { it.ambiguousSubscription })
+        assertTrue(rows.fromRadioCache(networks, history.snapshot(30101)).all { it.ambiguousSubscription })
+    }
+
     @Test fun ambiguousCacheCannotCreateNsaAfterSaving() {
         val other = ct.copy(subscriptionId = 7, slotIndex = 0, defaultData = false)
         val rows = listOf(unicomLte, unicom)

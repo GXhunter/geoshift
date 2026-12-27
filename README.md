@@ -2,7 +2,14 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.14.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.14.0/Geoshift-3.14.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.14.1 正式版](https://github.com/languang666/geoshift/releases/download/v3.14.1/Geoshift-3.14.1.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+
+## 3.14.1 更新了什么？
+
+- 收藏中的位置、路线、环境分别记住搜索词、排序和滚动位置。路线预览的在线底图加载超时后仍能查看路线，也可以点提示重试。
+- 改进系统 WLAN 面板的连接状态判断，避免把进程号误当成接收方 UID。ColorOS 16 真机效果待确认。[#16](https://github.com/languang666/geoshift/issues/16)
+- 双卡刷新不完整时，结合近期的服务小区记录判断缓存归属。Motion 1.1.4 改进传感器注册与注销跟踪。
+- 三个安装包的目标 API 升至 37，最低系统版本不变。Android 17 上仅配置邻区时，服务小区身份仍可能非空，详见[发布说明](https://github.com/languang666/geoshift/releases/tag/v3.14.1)。
 
 ## 3.14.0 更新了什么？
 
@@ -103,9 +110,9 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.14.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.14.0)。按需更新 Motion 1.1.3 和 GeoProbe 1.2。GeoProbe 1.1 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
+三个安装包都在 [3.14.1 发布页](https://github.com/languang666/geoshift/releases/tag/v3.14.1)。按需更新 Motion 1.1.4 和 GeoProbe 1.3。GeoProbe 1.1 和 1.2 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
 
-- **从 3.10.x 或 3.11.0 升级**，直接覆盖安装官方正式版，保留已有记录。
+- **从 3.10.x 至 3.14.0 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
 - **从 2.x 升级**，先在旧版导出备份，升级后进入「设置 → 备份与数据管理」导入。
 

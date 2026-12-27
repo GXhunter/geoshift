@@ -31,7 +31,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +46,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.geoshift.core.LatLon
@@ -49,6 +54,10 @@ import app.geoshift.data.EnvironmentRecord
 import app.geoshift.map.MapSource
 import app.geoshift.ui.components.formatCoord
 import app.geoshift.ui.theme.palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -69,6 +78,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 /** A request to move the camera; a new [token] re-triggers the same target. */
@@ -412,23 +422,21 @@ fun RouteMapPreview(
     val primary = MaterialTheme.colorScheme.primary.toArgb()
     val endColor = MaterialTheme.colorScheme.error.toArgb()
     val surface = MaterialTheme.colorScheme.surface.toArgb()
-    val holder = remember {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val holder = remember(context, lifecycle) {
         MapLibre.getInstance(context.applicationContext)
         val options = MapLibreMapOptions.createFromAttributes(context)
             .textureMode(true).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
-        MapView(context, options).apply {
-            onCreate(null)
-            // Keep vertical drags on the map for panning instead of letting the sheet/scroll parent take them.
-            setOnTouchListener { v, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE) {
-                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                }
-                false
+        object : MapView(context, options) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                // Keep panning inside the map while letting MapLibre handle taps and accessibility.
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+                return super.dispatchTouchEvent(event)
             }
-        }
+        }.apply { onCreate(null) }
     }
-    val mapRef = remember(holder) { arrayOfNulls<MapLibreMap>(1) }
-    val destroyedRef = remember(holder) { booleanArrayOf(false) }
+    var retry by remember(holder, source) { mutableIntStateOf(0) }
+    var offline by remember(holder, source, dark, retry) { mutableStateOf(false) }
 
     Box(
         modifier
@@ -438,114 +446,94 @@ fun RouteMapPreview(
             .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        LaunchedEffect(holder, points, dark, source, primary, endColor, surface) {
+        LaunchedEffect(holder, points, dark, source, primary, endColor, surface, density, retry) {
             MapLibre.setConnected(true)
-            val display = points.map(source::toDisplay)
-            val bounds = LatLngBounds.Builder().apply {
-                display.forEach { include(LatLng(it.lat, it.lon)) }
-            }.build()
+            val geometry = withContext(Dispatchers.Default) { previewGeometry(points, source) }
+            val map = suspendCancellableCoroutine<MapLibreMap> { ready ->
+                holder.getMapAsync { m ->
+                    if (ready.isActive) holder.doOnLayout { if (ready.isActive) ready.resume(m) }
+                }
+            }
+            map.uiSettings.setAllGesturesEnabled(true)
+            map.uiSettings.setRotateGesturesEnabled(false)
+            map.uiSettings.setTiltGesturesEnabled(false)
             // Reserve the bottom row for attribution and the full-map button.
             val inset = (18 * density).roundToInt()
-            val fitRoute = CameraUpdateFactory.newLatLngBounds(
-                bounds, inset, inset, inset, (60 * density).roundToInt(),
-            )
+            map.moveCamera(CameraUpdateFactory.newLatLngBounds(
+                geometry.bounds, inset, inset, inset, (60 * density).roundToInt(),
+            ))
             val spec = styleSpecFor(true, dark, source)
-            val apply: (MapLibreMap) -> Unit = { m ->
-                val builder = if (spec.url != null) Style.Builder().fromUri(spec.url) else Style.Builder().fromJson(spec.json!!)
-                m.setStyle(builder) { style ->
-                    if (destroyedRef[0]) return@setStyle
-                    chineseLabels(style)
-                    val line = LineString.fromLngLats(display.map { Point.fromLngLat(it.lon, it.lat) })
-                    style.addSource(
-                        GeoJsonSource(
-                            "gs-route-preview-line",
-                            FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(line))),
-                        ),
-                    )
-                    style.addSource(
-                        GeoJsonSource(
-                            "gs-route-preview-start",
-                            FeatureCollection.fromFeatures(
-                                listOf(Feature.fromGeometry(Point.fromLngLat(display.first().lon, display.first().lat))),
-                            ),
-                        ),
-                    )
-                    style.addSource(
-                        GeoJsonSource(
-                            "gs-route-preview-end",
-                            FeatureCollection.fromFeatures(
-                                listOf(Feature.fromGeometry(Point.fromLngLat(display.last().lon, display.last().lat))),
-                            ),
-                        ),
-                    )
-                    style.addLayer(
-                        LineLayer("gs-route-preview-casing", "gs-route-preview-line").withProperties(
-                            PropertyFactory.lineColor(if (dark) 0xFF101114.toInt() else 0xFFFFFFFF.toInt()),
-                            PropertyFactory.lineWidth(9f),
-                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                        ),
-                    )
-                    style.addLayer(
-                        LineLayer("gs-route-preview-route", "gs-route-preview-line").withProperties(
-                            PropertyFactory.lineColor(primary),
-                            PropertyFactory.lineWidth(5f),
-                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                        ),
-                    )
-                    style.addLayer(
-                        CircleLayer("gs-route-preview-start-layer", "gs-route-preview-start").withProperties(
-                            PropertyFactory.circleRadius(7f),
-                            PropertyFactory.circleColor(primary),
-                            PropertyFactory.circleStrokeColor(surface),
-                            PropertyFactory.circleStrokeWidth(2.5f),
-                        ),
-                    )
-                    style.addLayer(
-                        CircleLayer("gs-route-preview-end-layer", "gs-route-preview-end").withProperties(
-                            PropertyFactory.circleRadius(7f),
-                            PropertyFactory.circleColor(endColor),
-                            PropertyFactory.circleStrokeColor(surface),
-                            PropertyFactory.circleStrokeWidth(2.5f),
-                        ),
-                    )
-                }
-                holder.post {
-                    if (!destroyedRef[0]) {
-                        if (holder.width > 0 && holder.height > 0) {
-                            m.moveCamera(fitRoute)
-                        } else {
-                            // The MapView may still be measuring on the first style callback.
-                            holder.post {
-                                if (!destroyedRef[0] && holder.width > 0 && holder.height > 0) {
-                                    m.moveCamera(fitRoute)
-                                }
-                            }
-                        }
-                    }
+            val style = if (spec.url == null) map.awaitPreviewStyle(spec) else {
+                withTimeoutOrNull(6500) { map.awaitPreviewStyle(spec) } ?: run {
+                    offline = true
+                    map.awaitPreviewStyle(styleSpecFor(false, dark, source))
                 }
             }
-            val existing = mapRef[0]
-            if (existing != null) {
-                apply(existing)
-            } else {
-                holder.getMapAsync { m ->
-                    if (destroyedRef[0]) return@getMapAsync
-                    mapRef[0] = m
-                    m.uiSettings.setAllGesturesEnabled(true)
-                    m.uiSettings.setRotateGesturesEnabled(false)
-                    m.uiSettings.setTiltGesturesEnabled(false)
-                    apply(m)
-                }
-            }
+            chineseLabels(style)
+            style.addSource(
+                GeoJsonSource(
+                    "gs-route-preview-line",
+                    FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(geometry.line))),
+                ),
+            )
+            style.addSource(
+                GeoJsonSource(
+                    "gs-route-preview-start",
+                    FeatureCollection.fromFeatures(
+                        listOf(Feature.fromGeometry(geometry.line.coordinates().first())),
+                    ),
+                ),
+            )
+            style.addSource(
+                GeoJsonSource(
+                    "gs-route-preview-end",
+                    FeatureCollection.fromFeatures(
+                        listOf(Feature.fromGeometry(geometry.line.coordinates().last())),
+                    ),
+                ),
+            )
+            style.addLayer(
+                LineLayer("gs-route-preview-casing", "gs-route-preview-line").withProperties(
+                    PropertyFactory.lineColor(if (dark) 0xFF101114.toInt() else 0xFFFFFFFF.toInt()),
+                    PropertyFactory.lineWidth(9f),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+            )
+            style.addLayer(
+                LineLayer("gs-route-preview-route", "gs-route-preview-line").withProperties(
+                    PropertyFactory.lineColor(primary),
+                    PropertyFactory.lineWidth(5f),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+            )
+            style.addLayer(
+                CircleLayer("gs-route-preview-start-layer", "gs-route-preview-start").withProperties(
+                    PropertyFactory.circleRadius(7f),
+                    PropertyFactory.circleColor(primary),
+                    PropertyFactory.circleStrokeColor(surface),
+                    PropertyFactory.circleStrokeWidth(2.5f),
+                ),
+            )
+            style.addLayer(
+                CircleLayer("gs-route-preview-end-layer", "gs-route-preview-end").withProperties(
+                    PropertyFactory.circleRadius(7f),
+                    PropertyFactory.circleColor(endColor),
+                    PropertyFactory.circleStrokeColor(surface),
+                    PropertyFactory.circleStrokeWidth(2.5f),
+                ),
+            )
         }
-        AndroidView(factory = { holder }, modifier = Modifier.fillMaxSize())
+        androidx.compose.runtime.key(holder) {
+            AndroidView(factory = { holder }, modifier = Modifier.fillMaxSize())
+        }
         Text(
-            source.attribution,
+            if (offline) "底图未加载 · 点此重试" else source.attribution,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.align(Alignment.BottomStart).padding(end = 108.dp)
+                .then(if (offline) Modifier.clickable { retry++ } else Modifier)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         )
@@ -563,7 +551,6 @@ fun RouteMapPreview(
         }
     }
 
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(holder, lifecycle) {
         var started = false
         var resumed = false
@@ -578,7 +565,6 @@ fun RouteMapPreview(
         lifecycle.addObserver(obs)
         sync()
         onDispose {
-            destroyedRef[0] = true
             lifecycle.removeObserver(obs)
             if (resumed) holder.onPause()
             if (started) holder.onStop()
@@ -586,6 +572,25 @@ fun RouteMapPreview(
         }
     }
 }
+
+private data class PreviewGeometry(val line: LineString, val bounds: LatLngBounds)
+
+private fun previewGeometry(points: List<LatLon>, source: MapSource): PreviewGeometry {
+    val bounds = LatLngBounds.Builder()
+    val coordinates = points.map { point ->
+        val display = source.toDisplay(point)
+        bounds.include(LatLng(display.lat, display.lon))
+        Point.fromLngLat(display.lon, display.lat)
+    }
+    return PreviewGeometry(LineString.fromLngLats(coordinates), bounds.build())
+}
+
+// A late callback from a timed-out style or a dismissed sheet must never install layers.
+private suspend fun MapLibreMap.awaitPreviewStyle(spec: StyleSpec): Style =
+    suspendCancellableCoroutine { loaded ->
+        val builder = if (spec.url != null) Style.Builder().fromUri(spec.url) else Style.Builder().fromJson(spec.json!!)
+        setStyle(builder) { style -> if (loaded.isActive) loaded.resume(style) }
+    }
 
 /** A style given by URL or by inline JSON. */
 private data class StyleSpec(val url: String?, val json: String?)

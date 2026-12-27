@@ -10,10 +10,16 @@ KEYS="${PORTAL_KEYS:-$WORKSPACE/signing}"
 VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
 OUT="Geoshift-$VERSION${EMULATOR:+-emulator}.apk"
 
-# EMULATOR=1 also packs x86_64 native code for testing on the x86_64 emulator.
-./gradlew --no-daemon -q assembleRelease ${EMULATOR:+-Pemulator}
+# Keep EMULATOR=1 universal. Normal releases sign only the ARM64 split.
+if [[ -n "${EMULATOR:-}" ]]; then
+  ./gradlew --no-daemon -q assembleRelease
+  APK=app-release-unsigned.apk
+else
+  ./gradlew --no-daemon -q assembleRelease -PsplitApks
+  APK=app-arm64-v8a-release-unsigned.apk
+fi
 TMP=$(mktemp -d)
-cp app/build/outputs/apk/release/app-release-unsigned.apk "$TMP/unsigned.apk"
+cp "app/build/outputs/apk/release/$APK" "$TMP/unsigned.apk"
 "$BT/zipalign" -c -p 4 "$TMP/unsigned.apk"
 # signing/ is root-only; the password is passed through the environment, never argv.
 sudo env PW="$(sudo cat "$KEYS/password.txt")" "$BT/apksigner" sign \
