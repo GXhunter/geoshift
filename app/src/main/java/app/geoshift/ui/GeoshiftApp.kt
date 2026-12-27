@@ -88,6 +88,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -214,6 +215,7 @@ private fun Root(
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
     var tab by rememberSaveable { mutableStateOf(Tab.MAP) }
     var practice by rememberSaveable { mutableStateOf(false) }
+    val historyState = rememberSaveableStateHolder()
     var historyTab by rememberSaveable { mutableIntStateOf(0) }
     var center by remember { mutableStateOf<CenterRequest?>(null) }
     var editRouteRequest by remember { mutableStateOf<SavedRoute?>(null) }
@@ -320,52 +322,54 @@ private fun Root(
                         ) { currentTab ->
                             if (currentTab != Tab.MAP) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                                 when (currentTab) {
-                                    Tab.HISTORY -> HistoryScreen(
-                                        s, vm, padding, historyTab,
-                                        onShowOnMap = { p -> center = CenterRequest(p, 16.0); tab = Tab.MAP },
-                                        onRouteEndOnMap = { p ->
-                                            fun openRoute(start: LatLon) {
-                                                editRouteRequest = null
-                                                focusedEnvironmentId = null
-                                                routeEndRequest = RouteEndRequest(start = start, end = p)
+                                    Tab.HISTORY -> historyState.SaveableStateProvider("history") {
+                                        HistoryScreen(
+                                            s, vm, padding, historyTab, onTabChange = { historyTab = it },
+                                            onShowOnMap = { p -> center = CenterRequest(p, 16.0); tab = Tab.MAP },
+                                            onRouteEndOnMap = { p ->
+                                                fun openRoute(start: LatLon) {
+                                                    editRouteRequest = null
+                                                    focusedEnvironmentId = null
+                                                    routeEndRequest = RouteEndRequest(start = start, end = p)
+                                                    tab = Tab.MAP
+                                                }
+                                                val token = ++routeEndToken
+                                                val current = vm.engine.store.runtime.value
+                                                if (!current.positionSet) {
+                                                    vm.toast("正在获取路线起点…")
+                                                    vm.run<LatLon>(onDone = { real ->
+                                                        if (routeEndToken != token || tab != Tab.HISTORY || page != Page.MAIN) return@run
+                                                        if (Geo.distance(real, p) < 1.0) {
+                                                            vm.toast("起点和终点过近，请选择其他位置")
+                                                            return@run
+                                                        }
+                                                        // Check and apply atomically while this tab is still current.
+                                                        val start = vm.engine.store.updateRuntime { latest ->
+                                                            if (latest.positionSet || latest.enabled || latest.routeMode) latest
+                                                            else latest.copy(position = real, positionSet = true, error = "")
+                                                        }
+                                                        if (start.positionSet && !start.enabled && !start.routeMode && start.position == real) {
+                                                            openRoute(real)
+                                                        }
+                                                    }) { deviceLocation() }
+                                                } else if (Geo.distance(current.position, p) < 1.0) {
+                                                    vm.toast("起点和终点过近，请选择其他位置")
+                                                } else {
+                                                    openRoute(current.position)
+                                                }
+                                            },
+                                            onShowEnvironmentOnMap = { env ->
+                                                focusedEnvironmentId = env.id
+                                                center = CenterRequest(env.position, 16.5)
                                                 tab = Tab.MAP
-                                            }
-                                            val token = ++routeEndToken
-                                            val current = vm.engine.store.runtime.value
-                                            if (!current.positionSet) {
-                                                vm.toast("正在获取路线起点…")
-                                                vm.run<LatLon>(onDone = { real ->
-                                                    if (routeEndToken != token || tab != Tab.HISTORY || page != Page.MAIN) return@run
-                                                    if (Geo.distance(real, p) < 1.0) {
-                                                        vm.toast("起点和终点过近，请选择其他位置")
-                                                        return@run
-                                                    }
-                                                    // Check and apply atomically while this tab is still current.
-                                                    val start = vm.engine.store.updateRuntime { latest ->
-                                                        if (latest.positionSet || latest.enabled || latest.routeMode) latest
-                                                        else latest.copy(position = real, positionSet = true, error = "")
-                                                    }
-                                                    if (start.positionSet && !start.enabled && !start.routeMode && start.position == real) {
-                                                        openRoute(real)
-                                                    }
-                                                }) { deviceLocation() }
-                                            } else if (Geo.distance(current.position, p) < 1.0) {
-                                                vm.toast("起点和终点过近，请选择其他位置")
-                                            } else {
-                                                openRoute(current.position)
-                                            }
-                                        },
-                                        onShowEnvironmentOnMap = { env ->
-                                            focusedEnvironmentId = env.id
-                                            center = CenterRequest(env.position, 16.5)
-                                            tab = Tab.MAP
-                                        },
-                                        onEditRoute = { route -> editRouteRequest = route; tab = Tab.MAP },
-                                        onGoMock = { tab = Tab.MOCK },
-                                        onExport = onExport,
-                                        onImportGpx = onImportGpx,
-                                        onExportGpx = onExportGpx,
-                                    )
+                                            },
+                                            onEditRoute = { route -> editRouteRequest = route; tab = Tab.MAP },
+                                            onGoMock = { tab = Tab.MOCK },
+                                            onExport = onExport,
+                                            onImportGpx = onImportGpx,
+                                            onExportGpx = onExportGpx,
+                                        )
+                                    }
                                     Tab.MOCK -> MockScreen(
                                         s, vm, padding, onOpenSetup = openSetup,
                                         onOpenWifi = { page = Page.WIFI }, onOpenCell = { page = Page.CELL },

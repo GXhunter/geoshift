@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -147,7 +148,8 @@ fun HistoryScreen(
     s: AppState,
     vm: AppViewModel,
     contentPadding: PaddingValues,
-    initialTab: Int,
+    tab: Int,
+    onTabChange: (Int) -> Unit,
     onShowOnMap: (LatLon) -> Unit,
     onRouteEndOnMap: (LatLon) -> Unit,
     onShowEnvironmentOnMap: (EnvironmentRecord) -> Unit = { onShowOnMap(it.position) },
@@ -157,7 +159,6 @@ fun HistoryScreen(
     onImportGpx: () -> Unit = {},
     onExportGpx: (String, String) -> Unit = { _, _ -> },
 ) {
-    var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
     var view by rememberSaveable { mutableIntStateOf(0) }
     var filterMenu by remember { mutableStateOf(false) }
     var origin by rememberSaveable { mutableStateOf("") }
@@ -177,6 +178,12 @@ fun HistoryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(Sort.CUSTOM) }
     var selectedFolder by rememberSaveable { mutableStateOf(FOLDER_ALL) }
+    // Keep offsets outside the loading branch while rows are rebuilt asynchronously.
+    val placesState = rememberSaveable(query, sort, saver = LazyListState.Saver) { LazyListState() }
+    val routesState = rememberSaveable(query, sort, saver = LazyListState.Saver) { LazyListState() }
+    val environmentsState = rememberSaveable(
+        query, sort, selectedFolder, view, origin, generation, carrier, saver = LazyListState.Saver,
+    ) { LazyListState() }
     var sortMenu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<HistoryRow?>(null) }
     var confirmDelete by remember { mutableStateOf<HistoryRow?>(null) }
@@ -312,7 +319,7 @@ fun HistoryScreen(
             }
         }
         val tabs = listOf("位置" to s.places.size, "路线" to s.routes.size, "环境" to s.environments.size)
-        if (!selectionMode && !reorderMode) Segmented(tabs.map { (label, n) -> if (n > 0) "$label $n" else label }, tab, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { tab = it }
+        if (!selectionMode && !reorderMode) Segmented(tabs.map { (label, n) -> if (n > 0) "$label $n" else label }, tab, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onTabChange)
         if (!reorderMode && !selectionMode) app.geoshift.ui.components.CompactSearch(
             query, when (tab) { 1 -> "搜索路线或标签"; 2 -> "搜索环境或标签"; else -> "搜索位置或标签" }
         ) { query = it }
@@ -419,7 +426,12 @@ fun HistoryScreen(
                 else -> EmptyState(Icons.Rounded.Radar, "暂无环境记录", "在「控制台」记录此处的基站与 Wi-Fi")
             }
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                state = when (tab) { 1 -> routesState; 2 -> environmentsState; else -> placesState },
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 itemsIndexed(rows, key = { _, it -> it.key + it.id }) { index, row ->
                     if (selectionMode) {
                         val isSelected = selectedIds.contains(row.id)
