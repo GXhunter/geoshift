@@ -260,6 +260,7 @@ class RecordList<T : Record> internal constructor(
  * kept in memory and saved only on important changes (a playing route changes it every second).
  */
 class Store(context: Context) {
+    internal val autoArea = AutoArea(AreaSecrets(context.noBackupFilesDir))
     private val dir = File(context.filesDir, "store")
 
     private val settingsFile = JsonFile(dir, "settings.json", Settings.serializer(), SETTINGS_JSON, ::migrateLegacySettings) { Settings() }
@@ -345,6 +346,7 @@ class Store(context: Context) {
                 File(dir, "map-key.json").delete()
                 synchronized(this) {
                     _settings.value = settingsFile.read()
+                    autoArea.restore(_settings.value)
                     _runtime.value = runtimeFile.read().copy(
                         enabled = false, simulationStartedAt = 0L, paused = false, joystick = false,
                         wifiEnabled = false, cellEnabled = false, gnssProfile = null, error = "", speed = 0.0, anchor = null,
