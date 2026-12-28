@@ -8,24 +8,58 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Explicit opt-in for this process only. Neither secrets nor enabled flags enter backups. */
-internal class AutoArea {
+internal class AutoArea(private val secrets: AreaSecrets? = null) {
     private class Credentials(val name: String, val key: String)
     private val sources = mutableMapOf<Boolean, Credentials>()
     private val selected = MutableStateFlow<Set<Boolean>>(emptySet())
     val enabled = selected.asStateFlow()
     private val generation = AtomicLong()
 
+    @Synchronized fun restore(settings: Settings) {
+        if (!settings.privacyAccepted || !settings.xposed) return clear()
+        sources.clear()
+        for (wifi in listOf(false, true)) {
+            try {
+                val (name, key) = secrets?.read(wifi) ?: continue
+                sources[wifi] = Credentials(name, key)
+            } catch (_: Exception) {
+                storageWarning.value = "部分自动查询凭据无法读取，请重新输入并开启。"
+            }
+        }
+        selected.value = sources.keys.toSet()
+        cancel()
+    }
+
     @Synchronized fun configure(wifi: Boolean, on: Boolean, name: String = "", key: String = "") {
         if (on) {
             if (key.isBlank() || wifi && (name.isBlank() || ':' in name)) fail("请检查 API 凭据。")
-            sources[wifi] = Credentials(name.trim(), key.trim())
-        } else sources.remove(wifi)
+            val auth = Credentials(if (wifi) name.trim() else "", key.trim())
+            try {
+                secrets?.save(wifi, auth.name, auth.key)
+            } catch (_: Exception) {
+                fail("无法加密保存凭据，请检查设备存储后重试。")
+            }
+            sources[wifi] = auth
+        } else {
+            try {
+                secrets?.delete(wifi)
+            } catch (_: Exception) {
+                fail("无法删除已保存的凭据，请重试。")
+            }
+            sources.remove(wifi)
+        }
         selected.value = sources.keys.toSet()
         cancel()
     }
 
     @Synchronized fun clear() {
+        for (wifi in listOf(false, true)) {
+            try {
+                secrets?.delete(wifi)
+            } catch (_: Exception) {
+                storageWarning.value = "自动查询凭据未能完全清除，请重试。"
+            }
+        }
         sources.clear()
         selected.value = emptySet()
         cancel()

@@ -81,7 +81,7 @@ enum class RecordKind(val label: String) { PLACES("位置"), ROUTES("路线"), W
 class Geoshift private constructor(context: Context) {
     val app = context.applicationContext as Application
     val store = Store(app)
-    internal val autoArea = AutoArea()
+    internal val autoArea = store.autoArea
     internal val history = LocalHistory(this)
     val bridge = FrameworkBridge(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
