@@ -306,7 +306,7 @@ class Geoshift private constructor(context: Context) {
                 position = c.position, positionSet = true, bearing = c.bearing, speed = if (route == null) c.speed else 0.0,
                 anchor = route, noiseSeed = c.noiseSeed,
                 routeId = saved?.id ?: r.routeId, routeName = saved?.name ?: r.routeName, repeat = route?.repeat ?: r.repeat,
-                wifi = c.wifi ?: primaryWifi(restoredWifiScan) ?: r.wifi, wifiScan = restoredWifiScan.ifEmpty { r.wifiScan },
+                wifi = if (restoredWifiScan.isEmpty()) r.wifi else c.wifi, wifiScan = restoredWifiScan.ifEmpty { r.wifiScan },
                 wifiEnabled = c.wifi != null || restoredWifiScan.isNotEmpty(),
                 cells = c.cells.ifEmpty { r.cells }, cellEnabled = c.cells.isNotEmpty(),
                 gnssProfile = c.gnssProfile,
@@ -878,9 +878,13 @@ class Geoshift private constructor(context: Context) {
         }
     }
 
-    fun moveRecordToTop(kind: RecordKind, id: String) = list(kind).moveToTop(id)
+    fun moveRecordToTop(kind: RecordKind, id: String, folder: String? = null) = list(kind).move(id, folder)
 
-    fun moveRecord(kind: RecordKind, id: String, delta: Int) = list(kind).moveBy(id, delta)
+    fun moveRecord(kind: RecordKind, id: String, delta: Int, folder: String? = null) =
+        list(kind).move(id, folder, delta)
+
+    fun moveEnvironmentTo(id: String, folder: String?, targetId: String) =
+        store.environments.move(id, folder, targetId = targetId)
 
     fun delete(kind: RecordKind, ids: Set<String>) {
         when (kind) {
@@ -958,10 +962,11 @@ class Geoshift private constructor(context: Context) {
             if (r.wifi == null && r.wifiScan.isEmpty()) fail("请先选择或创建 Wi-Fi 预设。")
             stopAutoCaptureForSimulation()
         }
-        store.updateRuntime {
-            val nextWifi = if (enabled && it.wifi == null) primaryWifi(it.wifiScan) else it.wifi
-            it.copy(wifi = nextWifi, wifiEnabled = enabled)
-        }
+        store.updateRuntime { it.copy(wifiEnabled = enabled) }
+    }
+
+    fun selectWifiConnection(bssid: String?) {
+        store.updateRuntime { it.withWifiConnection(bssid) }
     }
 
     /** Applies every scanned Wi-Fi access point at once so apps see the full nearby AP scan list. */

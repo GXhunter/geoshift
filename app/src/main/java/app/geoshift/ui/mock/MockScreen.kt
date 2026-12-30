@@ -255,7 +255,7 @@ fun MockScreen(
                     "Wi-Fi",
                     when {
                         r.wifiEnabled && wifiCount > 1 -> "$wifiCount 个热点"
-                        r.wifiEnabled -> r.wifi?.ssid?.ifBlank { "隐藏网络" } ?: "已开启"
+                        r.wifiEnabled -> r.wifi?.ssid?.ifBlank { "隐藏网络" } ?: "仅扫描"
                         wifiCount > 0 -> "$wifiCount 个 · 关"
                         else -> "未设置"
                     },

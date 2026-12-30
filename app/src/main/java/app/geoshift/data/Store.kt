@@ -170,33 +170,30 @@ class RecordList<T : Record> internal constructor(
         }
     }
 
-    /** Moves the record with [id] to the top (index 0). */
-    fun moveToTop(id: String) {
+    /** Only permute matching slots so interleaved folders retain their positions. */
+    fun move(id: String, folder: String? = null, delta: Int? = null, targetId: String? = null) {
         awaitReady()
         synchronized(lock) {
             val current = flow.value
-            val index = current.indexOfFirst { it.id == id }
-            if (index <= 0) return
+            val slots = current.indices.filter { i ->
+                folder == null || (current[i] as? EnvironmentRecord)?.folder?.trim() == folder
+            }
+            val from = slots.indexOfFirst { current[it].id == id }
+            if (from < 0) return
+            val to = when {
+                targetId != null -> slots.indexOfFirst { current[it].id == targetId }
+                delta != null -> (from + delta).coerceIn(0, slots.lastIndex)
+                else -> 0
+            }
+            if (to < 0 || to == from) return
             val next = current.toMutableList()
-            val item = next.removeAt(index)
-            next.add(0, item)
-            storage.writeOrder(next)
-            publish(next)
-        }
-    }
-
-    /** Moves the record with [id] by [delta] positions (-1 up, +1 down). */
-    fun moveBy(id: String, delta: Int) {
-        awaitReady()
-        synchronized(lock) {
-            val current = flow.value
-            val index = current.indexOfFirst { it.id == id }
-            if (index < 0) return
-            val target = (index + delta).coerceIn(0, current.lastIndex)
-            if (target == index) return
-            val next = current.toMutableList()
-            val item = next.removeAt(index)
-            next.add(target, item)
+            val step = if (from < to) 1 else -1
+            var i = from
+            while (i != to) {
+                next[slots[i]] = current[slots[i + step]]
+                i += step
+            }
+            next[slots[to]] = current[slots[from]]
             storage.writeOrder(next)
             publish(next)
         }

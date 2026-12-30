@@ -27,7 +27,6 @@ import app.geoshift.core.FixBuilder
 import app.geoshift.core.RadioSignal
 import app.geoshift.core.SimConfig
 import app.geoshift.core.Sky
-import app.geoshift.core.WifiSpec
 import app.geoshift.core.toLocation
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -516,10 +515,16 @@ object Fakes {
     /** WifiInfo naming the simulated access point (or none), built from scratch so no real identity leaks. */
     fun disguiseWifiInfo(
         original: Any,
-        wifi: WifiSpec?,
-        seed: Long = 0L,
+        config: SimConfig,
         atMs: Long = SystemClock.elapsedRealtime(),
     ): Any {
+        if (config.wifiScanOnly) {
+            val disconnected = Reflect.newInstance(original.javaClass)
+            Reflect.call(disconnected, "setSupplicantState", android.net.wifi.SupplicantState.DISCONNECTED)
+            Reflect.call(disconnected, "setBSSID", HIDDEN_BSSID)
+            return disconnected
+        }
+        val wifi = config.wifi
         val info = blankWifiInfo(original)
         for ((get, set) in LINK_FIELDS) {
             val value = Reflect.callOrNull(original, get) ?: continue
@@ -542,7 +547,7 @@ object Fakes {
         }
         Reflect.call(info, "setFrequency", wifi.safeFrequency)
         wifi.radio?.standard?.let { Reflect.callOrNull(info, "setWifiStandard", it) }
-        Reflect.call(info, "setRssi", RadioSignal.wifiRssi(wifi, seed, atMs))
+        Reflect.call(info, "setRssi", RadioSignal.wifiRssi(wifi, config.noiseSeed, atMs))
         return info
     }
 }

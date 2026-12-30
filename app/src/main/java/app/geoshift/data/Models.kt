@@ -483,6 +483,16 @@ internal fun buildSimWifiScan(scanned: List<ScannedWifi>): List<WifiSpec> =
         .take(Validate.MAX_WIFI)
 
 /** Picks the primary connected Wi-Fi candidate, preferring the strongest visible-SSID AP. */
+// A nonempty scan with no connection represents scan-only playback.
+internal fun Runtime.withWifiConnection(bssid: String?): Runtime {
+    val scan = wifiScan.ifEmpty { listOfNotNull(wifi) }
+    if (scan.isEmpty()) fail("请先选择 Wi-Fi 热点。")
+    val selected = bssid?.let { address ->
+        scan.firstOrNull { it.bssid.equals(address, ignoreCase = true) } ?: fail("热点列表已更新，请重新选择。")
+    }
+    return copy(wifi = selected, wifiScan = scan)
+}
+
 internal fun primaryWifi(scan: List<WifiSpec>): WifiSpec? =
     scan.firstOrNull { it.ssid.isNotBlank() } ?: scan.firstOrNull()
 

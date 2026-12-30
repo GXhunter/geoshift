@@ -88,6 +88,7 @@ import app.geoshift.data.ScanRow
 import app.geoshift.data.ScannedCell
 import app.geoshift.data.ScannedWifi
 import app.geoshift.data.WifiPreset
+import app.geoshift.data.primaryWifi
 import app.geoshift.data.buildSimCells
 import app.geoshift.data.buildSimWifiScan
 import app.geoshift.data.cellCidLabel
@@ -297,7 +298,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var pendingWifiAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
     val status = s.reports["wifi"]
     val wifiList = r.wifiScan.ifEmpty { listOfNotNull(r.wifi) }
-    val primary = r.wifi ?: wifiList.firstOrNull()
+    val primary = r.wifi
     val filtered = remember(wifiList, band) {
         wifiList.filter { band == "全部" || band == bandName(it.frequency) }
     }
@@ -322,7 +323,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     val live = if (r.wifiEnabled) " · ${RadioSignal.wifiRssi(it, r.noiseSeed, sampleTime)} dBm" else ""
                     val count = if (wifiList.size > 1) " · 共 ${wifiList.size} 个热点" else ""
                     "$ssidText$live · ${it.bssid}$count"
-                },
+                } ?: if (wifiList.isNotEmpty()) "仅扫描 · ${wifiList.size} 个热点" else null,
                 status = status?.let { "${if (it.ok) "系统已替换" else "出现错误"} · ${it.detail}" },
                 statusOk = status?.ok ?: true,
             ) { on ->
@@ -342,6 +343,14 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
             item {
                 Spacer(Modifier.size(6.dp))
                 SettingGroup {
+                    SettingRow(
+                        title = "模拟连接热点",
+                        subtitle = "关闭后只显示附近热点。开启时可在下方选择热点，实际连接不变。",
+                        checked = primary != null,
+                        onCheckedChange = { on ->
+                            vm.run { selectWifiConnection(if (on) primaryWifi(wifiList)?.bssid else null) }
+                        },
+                    )
                     SettingRow(
                         title = "当前模拟热点列表",
                         subtitle = "应用扫描 Wi-Fi 时将返回以下全部热点",
@@ -370,11 +379,14 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(w.ssid.ifBlank { "隐藏网络" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            if (primary?.bssid == w.bssid) Text("主热点  ", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall)
+                            if (primary?.bssid == w.bssid) Text("连接热点  ", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall)
                             Text("$level dBm", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
                         }
                         val meta = listOfNotNull(bandName(w.frequency), w.radio?.modeLabel()?.let { "802.11$it" }, w.bssid).joinToString(" · ")
                         Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (primary != null && primary.bssid != w.bssid) {
+                            TextButton(onClick = { vm.run { selectWifiConnection(w.bssid) } }) { Text("设为连接热点") }
+                        }
                         if (details == w.bssid) Text(ap.summary(), style = MaterialTheme.typography.bodySmall)
                     }
                 }

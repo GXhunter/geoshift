@@ -1,4 +1,6 @@
 import android.net.wifi.ScanResult;
+import android.net.wifi.SupplicantState;
+import android.net.wifi.WifiInfo;
 import android.os.Parcel;
 import android.telephony.CellIdentity;
 import android.telephony.CellIdentityLte;
@@ -35,6 +37,22 @@ public final class RadioParcel {
         Object codec = cfg.getField("Companion").get(null);
         Object fake = fakes.getField("INSTANCE").get(null);
         Object config = codec.getClass().getMethod("decode", String.class).invoke(codec, CONFIG);
+
+        WifiInfo originalWifi = WifiInfo.class.getConstructor().newInstance();
+        WifiInfo.class.getMethod("setNetworkId", int.class).invoke(originalWifi, 42);
+        WifiInfo.class.getMethod("setSupplicantState", SupplicantState.class).invoke(originalWifi, SupplicantState.COMPLETED);
+        java.lang.reflect.Method connection = fakes.getMethod("disguiseWifiInfo", Object.class, cfg, long.class);
+        WifiInfo off = (WifiInfo) connection.invoke(fake, originalWifi, config, 0L);
+        if (off.getNetworkId() != -1 || off.getSupplicantState() != SupplicantState.DISCONNECTED
+                || "02:33:44:55:66:77".equals(off.getBSSID())) {
+            throw new AssertionError("Scan-only connection: " + off);
+        }
+        Object selected = codec.getClass().getMethod("decode", String.class).invoke(codec,
+            "{\"wifi\":{\"ssid\":\"Lab\",\"bssid\":\"02:33:44:55:66:77\"}," + CONFIG.substring(1));
+        WifiInfo on = (WifiInfo) connection.invoke(fake, originalWifi, selected, 0L);
+        if (!"02:33:44:55:66:77".equals(on.getBSSID()) || on.getSupplicantState() != SupplicantState.COMPLETED) {
+            throw new AssertionError("Selected connection: " + on);
+        }
 
         List<?> results = (List<?>) fakes.getMethod("scanResults", cfg).invoke(fake, config);
         Parcel parcel = Parcel.obtain();

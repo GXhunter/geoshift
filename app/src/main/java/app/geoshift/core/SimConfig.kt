@@ -67,6 +67,7 @@ data class SimConfig(
     val environmentHidden get() = active && hideEnvironment
     val gnssOn get() = gnss || gnssProfile != null || environmentHidden
     val cellsOn get() = cells.isNotEmpty() || environmentHidden
+    val wifiScanOnly get() = wifi == null && wifiScan.isNotEmpty()
     val wifiOn get() = wifi != null || wifiScan.isNotEmpty() || environmentHidden
 
     fun forPackage(pkg: String?): SimConfig {

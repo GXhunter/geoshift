@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -200,6 +201,11 @@ fun HistoryScreen(
     var query by activeList.query
     var sort by activeList.sort
     var sortMenu by remember { mutableStateOf(false) }
+    val folder = selectedFolder.takeIf { tab == 2 && it != FOLDER_ALL }
+    val folderRecords = remember(s.environments, folder) {
+        if (folder == null) s.environments else s.environments.filter { it.folder.trim() == folder }
+    }
+    var moving by remember(tab, folder) { mutableStateOf<HistoryRow?>(null) }
     var sheet by remember { mutableStateOf<HistoryRow?>(null) }
     var confirmDelete by remember { mutableStateOf<HistoryRow?>(null) }
     var rename by remember { mutableStateOf<HistoryRow?>(null) }
@@ -305,10 +311,9 @@ fun HistoryScreen(
             }
         } else {
             PageHeader("收藏") {
-                val canReorder = if (tab == 2) s.environments.size > 1 else rows.size > 1
+                val canReorder = if (tab == 2) folderRecords.size > 1 else rows.size > 1
                 if (canReorder) {
                     IconButton(onClick = {
-                        if (tab == 2) selectedFolder = FOLDER_ALL
                         query = ""
                         view = 0; origin = ""; generation = ""; carrier = ""
                         sort = Sort.CUSTOM
@@ -497,7 +502,7 @@ fun HistoryScreen(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            vm.run { moveRecordToTop(kind, row.id) }
+                                            vm.run { moveRecordToTop(kind, row.id, folder) }
                                         },
                                         enabled = index > 0,
                                         modifier = Modifier.size(36.dp),
@@ -505,7 +510,7 @@ fun HistoryScreen(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            vm.run { moveRecord(kind, row.id, -1) }
+                                            vm.run { moveRecord(kind, row.id, -1, folder) }
                                         },
                                         enabled = index > 0,
                                         modifier = Modifier.size(36.dp),
@@ -513,7 +518,7 @@ fun HistoryScreen(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            vm.run { moveRecord(kind, row.id, 1) }
+                                            vm.run { moveRecord(kind, row.id, 1, folder) }
                                         },
                                         enabled = index < rows.lastIndex,
                                         modifier = Modifier.size(36.dp),
@@ -529,7 +534,12 @@ fun HistoryScreen(
                             Text(formatTime(row.time, "yyyy 年 M 月 d 日"), modifier = Modifier.padding(vertical = 8.dp),
                                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        SwipeRow(row, record = if (tab == 2) environmentsById[row.id] else null, device = currentNetwork, onClick = { sheet = row }, onDelete = { confirmDelete = row })
+                        SwipeRow(row, record = if (tab == 2) environmentsById[row.id] else null, device = currentNetwork,
+                            onLongClick = if (tab == 2 && folderRecords.size > 1) ({
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                moving = row
+                            }) else null,
+                            onClick = { sheet = row }, onDelete = { confirmDelete = row })
                     }
                 }
             }
@@ -682,7 +692,7 @@ fun HistoryScreen(
                     SheetAction(Icons.Rounded.VerticalAlignTop, "置顶（排到第 1 位）") {
                         close()
                         sort = Sort.CUSTOM
-                        vm.run("已置顶") { moveRecordToTop(kindOf(row.key), row.id) }
+                        vm.run("已置顶") { moveRecordToTop(kindOf(row.key), row.id, folder) }
                     }
                     SheetAction(Icons.Rounded.Delete, "删除", danger = true) { close(); confirmDelete = row }
                 }
@@ -758,6 +768,28 @@ fun HistoryScreen(
             confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } },
         )
     }
+    moving?.let { row ->
+        AlertDialog(
+            onDismissRequest = { moving = null },
+            title = { Text("将「${row.name}」移到", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    itemsIndexed(folderRecords, key = { _, e -> e.id }) { index, target ->
+                        Text("${index + 1}  ${target.name}" + if (target.id == row.id) "（当前位置）" else "",
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = target.id != row.id) {
+                                moving = null
+                                view = 0
+                                sort = Sort.CUSTOM
+                                vm.run("已调整顺序") { moveEnvironmentTo(row.id, folder, target.id) }
+                            }.padding(vertical = 14.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { moving = null }) { Text("取消") } },
+        )
+    }
+
     createFolderIds?.let { pendingMoveIds ->
         InputDialog(
             title = if (pendingMoveIds.isEmpty()) "新建文件夹" else "新建文件夹并移入 ${pendingMoveIds.size} 条记录",
@@ -929,7 +961,7 @@ private fun ManageFoldersDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeRow(row: HistoryRow, record: EnvironmentRecord?, device: DeviceRadioState?, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun SwipeRow(row: HistoryRow, record: EnvironmentRecord?, device: DeviceRadioState?, onLongClick: (() -> Unit)?, onClick: () -> Unit, onDelete: () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
     SwipeToDismissBox(
@@ -954,7 +986,7 @@ private fun SwipeRow(row: HistoryRow, record: EnvironmentRecord?, device: Device
             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
                 .background(MaterialTheme.colorScheme.surface)
                 .border(.6.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
-                .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBadge(row.icon, size = 30)
