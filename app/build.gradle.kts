@@ -14,8 +14,8 @@ android {
         testInstrumentationRunner = "app.geoshift.data.StoreChecks"
         minSdk = 26
         targetSdk = 37
-        versionCode = 124
-        versionName = "3.15.0"
+        versionCode = 125
+        versionName = "3.16.0"
         // Development APKs run on both supported 64-bit architectures.
         if (!project.hasProperty("splitApks")) {
             ndk.abiFilters += listOf("arm64-v8a", "x86_64")

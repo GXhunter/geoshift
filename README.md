@@ -2,9 +2,9 @@
 
 在 Android 上测试固定位置、移动路线和周围的无线环境。你可以在地图上选点，也可以保存当前位置的基站、Wi-Fi 和卫星特征，稍后重复回放。
 
-**[下载 3.15.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.15.0/Geoshift-3.15.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
+**[下载 3.16.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.16.0/Geoshift-3.16.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
 
-## 开发版（尚未发布）
+## 3.16.0 更新了什么？
 
 - 点地图底部卡片的坐标文字，输入 WGS-84 纬度和经度，点「前往」预览新位置。点旁边的复制图标仍可复制坐标。预览不会改变当前模拟或收藏记录。[#21](https://github.com/languang666/geoshift/issues/21)
 - 在「控制台 → Wi-Fi」关闭「载入环境时默认模拟连接热点」，以后载入或借用环境时仅模拟扫描列表。此设置默认开启，当前模拟仍可单独调整。[#20](https://github.com/languang666/geoshift/issues/20)
@@ -127,9 +127,9 @@
 | 测试步行或跑步的步频 | 另装可选模块 GeoshiftMotion，在框架中启用。它没有桌面图标 |
 | 检查应用实际收到的定位信息 | 按需安装独立诊断工具 GeoProbe |
 
-三个安装包都在 [3.15.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.15.0)。按需更新 Motion 1.1.4 和 GeoProbe 1.3。GeoProbe 1.1 和 1.2 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
+三个安装包都在 [3.16.0 发布页](https://github.com/languang666/geoshift/releases/tag/v3.16.0)。按需更新 Motion 1.1.4 和 GeoProbe 1.3。GeoProbe 1.1 和 1.2 可直接覆盖安装。旧版 1.0 签名不同，请先卸载旧版 GeoProbe，保留 Geoshift 主程序。
 
-- **从 3.10.x 至 3.14.2 升级**，直接覆盖安装官方正式版，保留已有记录。
+- **从 3.10.x 至 3.15.0 升级**，直接覆盖安装官方正式版，保留已有记录。
 - **从 3.9.x 或更早的 3.x 升级**，先导出备份。首次启动会自动迁移到 SQLite，旧版无法直接读取新库。参阅[迁移说明](docs/reviews/2026-12-14-geoshift-3.10.0.md)。
 - **从 2.x 升级**，先在旧版导出备份，升级后进入「设置 → 备份与数据管理」导入。
 
