@@ -100,6 +100,7 @@ data class Settings(
     val fixedBearing: Int? = null,
     val tabBarGlass: Boolean = true,
     val lowPerformanceMode: Boolean = false,
+    val connectEnvironmentWifi: Boolean = true,
     /** Floating joystick engages direction lock after holding one heading for [joystickLockSeconds]. */
     val joystickSizeDp: Int = 172,
     val joystickOpacity: Int = 100,
@@ -647,6 +648,7 @@ internal fun applyEnvironmentRuntime(
     wifiScan: List<WifiSpec>,
     noiseSeed: Long,
     target: LatLon? = null,
+    connectWifi: Boolean = true,
 ): Runtime = current.copy(
     enabled = true,
     paused = false,
@@ -662,7 +664,7 @@ internal fun applyEnvironmentRuntime(
     cells = cells,
     cellEnabled = cells.isNotEmpty(),
     cellPresetId = "",
-    wifi = wifi,
+    wifi = wifi.takeIf { connectWifi },
     wifiScan = wifiScan,
     wifiEnabled = wifiScan.isNotEmpty(),
     wifiPresetId = "",

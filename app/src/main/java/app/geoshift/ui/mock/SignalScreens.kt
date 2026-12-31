@@ -334,6 +334,16 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
+        item {
+            SettingGroup {
+                SettingRow(
+                    title = "载入环境时默认模拟连接热点",
+                    subtitle = "下次载入或借用环境时生效。关闭后仅模拟扫描列表，不影响当前连接。",
+                    checked = s.settings.connectEnvironmentWifi,
+                    onCheckedChange = { on -> vm.run { updateSettings { it.copy(connectEnvironmentWifi = on) } } },
+                )
+            }
+        }
         if (r.wifiEnabled && primary != null) item {
             SignalPlot(primary to r.noiseSeed, primary.ssid.ifBlank { "隐藏网络" },
                 listOfNotNull("RSSI", bandName(primary.frequency), primary.radio?.modeLabel()?.let { "802.11$it" }).joinToString(" · "),

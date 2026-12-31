@@ -455,29 +455,32 @@ fun CoordinateRow(
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.titleMedium,
     color: Color = Color.Unspecified,
+    onEdit: (() -> Unit)? = null,
     onCopied: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     val text = formatCoord(lat, lon)
+    val copy = {
+        clipboard.setText(AnnotatedString(text))
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        onCopied?.invoke()
+        Unit
+    }
     Row(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.extraSmall)
-            .clickable {
-                clipboard.setText(AnnotatedString(text))
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onCopied?.invoke()
-            }
+        modifier = modifier.clip(MaterialTheme.shapes.extraSmall)
+            .clickable(onClickLabel = if (onEdit == null) "复制坐标" else "修改经纬度", onClick = onEdit ?: copy)
             .padding(vertical = 1.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text, style = style.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = color)
+        Text(text, modifier = Modifier.weight(1f, fill = false),
+            style = style.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = color)
         Icon(
             Icons.Rounded.ContentCopy,
             contentDescription = "复制坐标",
             tint = if (color != Color.Unspecified) color.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp),
+            modifier = (if (onEdit != null) Modifier.clickable(onClick = copy).padding(6.dp) else Modifier).size(15.dp),
         )
     }
 }

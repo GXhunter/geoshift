@@ -173,6 +173,7 @@ fun MapScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var editCoordinate by remember { mutableStateOf<LatLon?>(null) }
     var longPressed by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf<String?>(null) }
     var routeDialog by remember { mutableStateOf(false) }
@@ -1044,6 +1045,7 @@ fun MapScreen(
                     onStart = { vm.run("模拟定位已开启", onDone = { _: Unit -> selected = null }) { startPoint(sel) } },
                     onRouteTo = { beginRouteDraft(listOf(r.position, sel), null, "") },
                     onSave = { saveDialog = address },
+                    onEditCoord = { editCoordinate = sel },
                     onCopyCoord = { vm.toast("位置坐标已复制到剪贴板") },
                 )
                 4 -> BottomCard(animate = false) {
@@ -1076,6 +1078,7 @@ fun MapScreen(
                             setLocation(envSel.position)
                         }
                     },
+                    onEditCoord = { editCoordinate = envSel.position },
                     onCopyCoord = { vm.toast("位置坐标已复制到剪贴板") },
                 )
                 else -> StatusCard(
@@ -1091,6 +1094,7 @@ fun MapScreen(
                     onClearRoute = { vm.run("已清除地图路线") { clearRoute() } },
                     onClearPoint = { vm.run("已清除模拟点") { clearPoint() } },
                     onOpenSetup = onOpenSetup,
+                    onEditCoord = { editCoordinate = r.position },
                     onCopyCoord = { vm.toast("虚拟坐标已复制到剪贴板") },
                     confirmation = { ConfirmPointRow(s, vm) },
                 )
@@ -1152,6 +1156,39 @@ fun MapScreen(
         )
     }
 
+    editCoordinate?.let { initial ->
+        var input by rememberSaveable(initial) {
+            mutableStateOf(app.geoshift.ui.components.formatCoord(initial.lat, initial.lon))
+        }
+        val point = app.geoshift.data.parseCoordinatePair(input.trim())?.takeIf { it.valid }
+        AlertDialog(
+            onDismissRequest = { editCoordinate = null },
+            title = { Text("修改经纬度") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("纬度, 经度（WGS-84）") },
+                    singleLine = true,
+                    isError = point == null,
+                    supportingText = {
+                        Text(if (point == null) "纬度范围为 -90 到 90，经度范围为 -180 到 180。示例 31.23, 121.47"
+                            else "仅在地图上选中该位置，不改变当前模拟。")
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = point != null, onClick = {
+                    if (point != null) {
+                        editCoordinate = null
+                        select(point)
+                        onCenter(CenterRequest(point, maxOf(camera.zoom, 16.0)))
+                    }
+                }) { Text("前往") }
+            },
+            dismissButton = { TextButton(onClick = { editCoordinate = null }) { Text("取消") } },
+        )
+    }
     if (longPressed && selected != null) AlertDialog(
         onDismissRequest = { longPressed = false }, title = { Text("已选中地图位置") },
         text = {

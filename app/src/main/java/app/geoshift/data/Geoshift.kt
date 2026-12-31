@@ -1304,7 +1304,8 @@ class Geoshift private constructor(context: Context) {
         val nextSeed = SecureRandom().nextLong()
         store.updateRuntime {
             _joystickGeneration.value++
-            applyEnvironmentRuntime(it, e, cells, wifi, wifiScan, nextSeed, target)
+            applyEnvironmentRuntime(it, e, cells, wifi, wifiScan, nextSeed, target,
+                connectWifi = store.settings.value.connectEnvironmentWifi)
         }
         SimulationService.start(app)
         val gnssNote = e.gnss?.let { " · 卫星 ${it.scene.label}" }.orEmpty()
@@ -1407,8 +1408,7 @@ class Geoshift private constructor(context: Context) {
         val raw = query.trim()
         val system = CoordinateSystem.prefix(raw)
         val pair = if (system == null) raw else raw.dropWhile { it.isLetterOrDigit() || it == '-' }.trimStart(' ', ':', '：')
-        COORDINATES.find(pair)?.let { m ->
-            val p = LatLon(m.groupValues[1].toDouble(), m.groupValues[2].toDouble())
+        parseCoordinatePair(pair)?.let { p ->
             val input = system ?: CoordinateSystem.WGS
             val point = input.toWgs(p) ?: fail("坐标超出范围")
             return listOf(Place(String.format(Locale.ROOT, "%.6f, %.6f", p.lat, p.lon), "坐标（${input.label}）", point, coordinateOnly = true))
@@ -1732,8 +1732,11 @@ class Geoshift private constructor(context: Context) {
                 if (mcc.isNotBlank() && mnc.isNotBlank() && mcc != "460") "MCC $mcc / MNC $mnc" else "未知运营商"
 
         val VERSION: String get() = BuildConfig.VERSION_NAME
-
-        /** "lat, lon" typed into the search box. */
-        private val COORDINATES = Regex("""^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,，\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$""")
     }
+}
+
+private val COORDINATES = Regex("""^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,，\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$""")
+
+internal fun parseCoordinatePair(text: String): LatLon? = COORDINATES.matchEntire(text)?.let {
+    LatLon(it.groupValues[1].toDouble(), it.groupValues[2].toDouble())
 }

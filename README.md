@@ -4,6 +4,11 @@
 
 **[下载 3.15.0 正式版](https://github.com/languang666/geoshift/releases/download/v3.15.0/Geoshift-3.15.0.apk)** · [官网与国内下载](https://languang666.github.io/geoshift/) · [历次更新](https://github.com/languang666/geoshift/releases) · [反馈问题](https://github.com/languang666/geoshift/issues)
 
+## 开发版（尚未发布）
+
+- 点地图底部卡片的坐标文字，输入 WGS-84 纬度和经度，点「前往」预览新位置。点旁边的复制图标仍可复制坐标。预览不会改变当前模拟或收藏记录。[#21](https://github.com/languang666/geoshift/issues/21)
+- 在「控制台 → Wi-Fi」关闭「载入环境时默认模拟连接热点」，以后载入或借用环境时仅模拟扫描列表。此设置默认开启，当前模拟仍可单独调整。[#20](https://github.com/languang666/geoshift/issues/20)
+
 ## 3.15.0 更新了什么？
 
 - 在「收藏 → 环境」进入文件夹或「未分组」，长按环境选择目标位置，也可点「调整顺序」置顶、上移或下移。其他分组的记录保持原位。[#19](https://github.com/languang666/geoshift/issues/19)

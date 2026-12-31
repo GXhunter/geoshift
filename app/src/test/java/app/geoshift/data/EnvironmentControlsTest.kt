@@ -36,6 +36,25 @@ class EnvironmentControlsTest {
     private val first = WifiSpec("Lab", "02:00:00:00:00:01")
     private val second = first.copy(bssid = "02:00:00:00:00:02")
 
+    @Test fun scanOnlyDefaultAppliesToBothLoadingAndBorrowing() {
+        val json = kotlinx.serialization.json.Json
+        val legacy = json.decodeFromString(Settings.serializer(), "{}")
+        assertTrue(legacy.connectEnvironmentWifi)
+        val saved = json.encodeToString(Settings.serializer(), legacy.copy(connectEnvironmentWifi = false))
+        val restored = json.decodeFromString(Settings.serializer(), saved)
+        val env = EnvironmentRecord("1", "Lab", LatLon(30.0, 120.0))
+        val scan = listOf(first, second)
+        for (target in listOf(null, LatLon(31.0, 121.0))) {
+            val result = applyEnvironmentRuntime(Runtime(wifi = second), env, emptyList(), first,
+                scan, 1L, target, connectWifi = restored.connectEnvironmentWifi)
+            assertNull(result.wifi)
+            assertTrue(result.wifiEnabled)
+            assertEquals(scan, result.wifiScan)
+            assertEquals(target ?: env.position, result.position)
+            assertEquals(second, result.withWifiConnection(second.bssid).wifi)
+        }
+    }
+
     @Test fun scanOnlyAndConnectionSelectionPreserveAllAccessPoints() {
         val scan = listOf(first, second)
         val r = Runtime(wifiEnabled = true, wifi = first, wifiScan = scan)

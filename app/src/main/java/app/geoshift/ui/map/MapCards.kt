@@ -118,6 +118,7 @@ internal fun StatusCard(
     onClearRoute: () -> Unit,
     onClearPoint: () -> Unit,
     onOpenSetup: () -> Unit,
+    onEditCoord: () -> Unit,
     onCopyCoord: () -> Unit,
     confirmation: @Composable () -> Unit,
 ) {
@@ -218,7 +219,7 @@ internal fun StatusCard(
                     CoordinateRow(
                         r.position.lat, r.position.lon,
                         style = if (name.isNotEmpty()) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                        onCopied = onCopyCoord,
+                        onEdit = onEditCoord, onCopied = onCopyCoord,
                     )
                 } else {
                     Text("未设置模拟点", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -318,6 +319,7 @@ internal fun PreviewCard(
     onStart: () -> Unit,
     onRouteTo: () -> Unit,
     onSave: () -> Unit,
+    onEditCoord: () -> Unit,
     onCopyCoord: () -> Unit,
 ) {
     BottomCard(animate = animate) {
@@ -337,7 +339,7 @@ internal fun PreviewCard(
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.size(4.dp))
-                CoordinateRow(point.lat, point.lon, style = MaterialTheme.typography.bodySmall, onCopied = onCopyCoord)
+                CoordinateRow(point.lat, point.lon, style = MaterialTheme.typography.bodySmall, onEdit = onEditCoord, onCopied = onCopyCoord)
                 if (address.isBlank() && !addressLoading && onRetryAddress != null) {
                     Row {
                         TextButton(onClick = onRetryAddress) { Text("重试") }
@@ -372,6 +374,7 @@ internal fun EnvironmentPreviewCard(
     onMultiSelect: () -> Unit,
     onDetail: () -> Unit,
     onMoveHere: () -> Unit,
+    onEditCoord: () -> Unit,
     onCopyCoord: () -> Unit,
 ) {
     val primaryCell = remember(env.cells) { buildSimCells(env.cells, android.os.Build.VERSION.SDK_INT).primaryCell() }
@@ -398,7 +401,7 @@ internal fun EnvironmentPreviewCard(
                 )
                 Spacer(Modifier.size(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CoordinateRow(env.position.lat, env.position.lon, style = MaterialTheme.typography.bodySmall, onCopied = onCopyCoord)
+                    CoordinateRow(env.position.lat, env.position.lon, style = MaterialTheme.typography.bodySmall, onEdit = onEditCoord, onCopied = onCopyCoord)
                     Text(
                         " · 距当前 ${formatDistance(distance)}",
                         style = MaterialTheme.typography.bodySmall,
